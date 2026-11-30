@@ -63,9 +63,6 @@ internal class RadarTraceManager(
 
         // Spans waiting for the disk worker. Past this, storing a new span would only evict an older one.
         private const val MAX_PENDING_WRITES = MAX_FILES
-
-        // The X-Radar-X-Platform-SDK-Type value for apps that call the SDK directly instead of through a wrapper.
-        private const val NATIVE_X_PLATFORM_TYPE = "Native"
     }
 
     private val disk = Executors.newSingleThreadExecutor()
@@ -140,13 +137,13 @@ internal class RadarTraceManager(
      */
     fun record(span: RadarCompletedSpan, project: String?, sessionId: String) {
         try {
-            // The framework is stored with each span, so spans recorded before a wrapper upgrade keep the version
-            // that recorded them. Matches the X-Radar-X-Platform-SDK-* headers.
+            // The SDK version and framework are stored with each span, so a span keeps the values it was recorded
+            // with even if the app or its wrapper is upgraded before the span is uploaded.
             val xPlatform = RadarSettings.isXPlatform(context)
             val record = JSONObject()
                 .put("project", project)
                 .put("sdkVersion", RadarUtils.SDK_VERSION)
-                .put("xPlatformType", if (xPlatform) RadarSettings.getXPlatformSDKType(context) else NATIVE_X_PLATFORM_TYPE)
+                .put("xPlatformType", if (xPlatform) RadarSettings.getXPlatformSDKType(context) else RadarSettings.NATIVE_X_PLATFORM_SDK_TYPE)
                 .putOpt("xPlatformVersion", if (xPlatform) RadarSettings.getXPlatformSDKVersion(context) else null)
                 .put("span", span.toJson())
             // If spans are created faster than they can be written, drop new ones instead of queuing without limit.
@@ -322,8 +319,8 @@ internal class RadarTraceManager(
 
     /**
      * The SDK that recorded a span, which [otlpPayload] puts on the batch's resource. [xPlatformType] and
-     * [xPlatformVersion] are null for spans stored before they were recorded; the server fills them in from the
-     * upload's headers.
+     * [xPlatformVersion] are null for spans stored by SDK versions that didn't record them. [xPlatformVersion] is
+     * also null for native apps.
      */
     private data class SpanSource(val sdkVersion: String, val xPlatformType: String?, val xPlatformVersion: String?)
 

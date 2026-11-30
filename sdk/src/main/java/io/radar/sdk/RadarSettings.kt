@@ -11,6 +11,9 @@ import org.json.JSONObject
 
 internal object RadarSettings {
 
+    /** The cross-platform SDK type reported for apps that call the SDK directly instead of through a wrapper. */
+    internal const val NATIVE_X_PLATFORM_SDK_TYPE = "Native"
+
     private const val KEY_PUBLISHABLE_KEY = "publishable_key"
     private const val KEY_LOCATION_SERVICES_PROVIDER = "provider"
     private const val KEY_INSTALL_ID = "install_id"
