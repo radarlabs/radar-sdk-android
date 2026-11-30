@@ -10,6 +10,7 @@ import io.radar.example.store.VerifiedResponse
 import io.radar.sdk.Radar
 import io.radar.sdk.RadarTrackVerifiedOptions
 import io.radar.sdk.RadarTrackingOptions
+import io.radar.sdk.model.RadarVerificationLevel
 import io.radar.sdk.model.RadarVerifiedLocationToken
 
 @Composable
@@ -54,6 +55,17 @@ fun VerifiedPanel() {
                 log.writeVerifiedResponse(
                     status,
                     action = "trackVerified (options)",
+                    response = token?.let { VerifiedResponse(it) },
+                )
+            }
+        }
+        ActionButton("trackVerified (ip)") {
+            // Runs an IP-only check when the app has no location permission or location services are off.
+            val options = RadarTrackVerifiedOptions(reason = "example", verificationLevel = RadarVerificationLevel.IP)
+            Radar.trackVerified(options) { status, token ->
+                log.writeVerifiedResponse(
+                    status,
+                    action = "trackVerified (ip)",
                     response = token?.let { VerifiedResponse(it) },
                 )
             }

@@ -11,11 +11,13 @@ internal class RadarMockLocationProvider : RadarAbstractLocationClient() {
 
     internal var mockLocation: Location? = null
     internal var getLastLocationCount = 0
+    internal var getCurrentLocationCount = 0
 
     override fun getCurrentLocation(
         desiredAccuracy: RadarTrackingOptions.RadarTrackingOptionsDesiredAccuracy,
         block: (location: Location?) -> Unit
     ) {
+        getCurrentLocationCount++
         block(mockLocation)
     }
 

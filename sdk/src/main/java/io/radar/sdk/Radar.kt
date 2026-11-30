@@ -27,6 +27,7 @@ import io.radar.sdk.model.RadarSdkConfiguration
 import io.radar.sdk.model.RadarTrip
 import io.radar.sdk.model.RadarTripLeg
 import io.radar.sdk.model.RadarUser
+import io.radar.sdk.model.RadarVerificationLevel
 import io.radar.sdk.model.RadarVerifiedLocationToken
 import io.radar.sdk.util.RadarLogBuffer
 import io.radar.sdk.util.RadarReplayBuffer
@@ -1566,6 +1567,17 @@ object Radar {
         transactionId: String? = null,
         callback: RadarTrackVerifiedCallback? = null
     ) {
+        trackVerifiedWithLevel(beacons, desiredAccuracy, reason, transactionId, RadarVerificationLevel.PRECISE, callback)
+    }
+
+    private fun trackVerifiedWithLevel(
+        beacons: Boolean,
+        desiredAccuracy: RadarTrackingOptions.RadarTrackingOptionsDesiredAccuracy,
+        reason: String?,
+        transactionId: String?,
+        verificationLevel: RadarVerificationLevel,
+        callback: RadarTrackVerifiedCallback?
+    ) {
         if (!initialized) {
             callback?.onComplete(RadarStatus.ERROR_PUBLISHABLE_KEY)
 
@@ -1582,6 +1594,7 @@ object Radar {
             desiredAccuracy = desiredAccuracy,
             reason = reason,
             transactionId = transactionId,
+            verificationLevel = verificationLevel,
             callback = callback
         )
     }
@@ -1635,11 +1648,12 @@ object Radar {
         options: RadarTrackVerifiedOptions,
         callback: RadarTrackVerifiedCallback? = null
     ) {
-        trackVerified(
+        trackVerifiedWithLevel(
             options.beacons,
             options.desiredAccuracy,
             options.reason,
             options.transactionId,
+            options.verificationLevel,
             callback
         )
     }
@@ -1660,11 +1674,12 @@ object Radar {
         block: (status: RadarStatus, token: RadarVerifiedLocationToken?) -> Unit
     ) {
         trackVerified(
-            options.beacons,
-            options.desiredAccuracy,
-            options.reason,
-            options.transactionId,
-            block
+            options,
+            object : RadarTrackVerifiedCallback {
+                override fun onComplete(status: RadarStatus, token: RadarVerifiedLocationToken?) {
+                    block(status, token)
+                }
+            }
         )
     }
 

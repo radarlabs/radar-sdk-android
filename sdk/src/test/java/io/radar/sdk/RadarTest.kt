@@ -44,6 +44,7 @@ import io.radar.sdk.model.RadarSegment
 import io.radar.sdk.model.RadarTrip
 import io.radar.sdk.model.RadarTripLeg
 import io.radar.sdk.model.RadarUser
+import io.radar.sdk.model.RadarVerificationLevel
 import io.radar.sdk.model.RadarVerifiedLocationToken
 import java.io.File
 import java.time.Duration
@@ -512,6 +513,8 @@ class RadarTest {
         Radar.locationManager.locationClient = locationClientMock
         Radar.locationManager.permissionsHelper = permissionsHelperMock
         RadarSDKFraud.shared = fraudMock
+        permissionsHelperMock.mockCoarseLocationPermissionGranted = false
+        permissionsHelperMock.mockLocationServicesEnabled = true
 
         // Clear any existing tags to ensure clean state
         RadarSettings.removeTags(context, arrayOf("premium", "beta_user", "vip", "test_tag_1", "test_tag_2", "nonexistent_tag"))
@@ -4772,6 +4775,122 @@ class RadarTest {
         val params = lastTrackVerifiedBody()
         assertEquals("builder reason", params.getString("reason"))
         assertEquals("builder-tx", params.getString("transactionId"))
+    }
+
+    /** A JWS track response with a token, which an IP-only check needs. */
+    private fun trackResponseWithToken(): JSONObject = RadarTestUtils.jsonObjectFromResource("/track.json")!!
+        .put("token", "verified-token")
+        .put("expiresAt", "2030-01-01T00:00:00.000Z")
+        .put("expiresIn", 90)
+        .put("passed", true)
+
+    private fun trackVerifiedAndWait(
+        options: RadarTrackVerifiedOptions
+    ): Pair<Radar.RadarStatus?, RadarVerifiedLocationToken?> {
+        val latch = CountDownLatch(1)
+        var result: Pair<Radar.RadarStatus?, RadarVerifiedLocationToken?> = null to null
+        Radar.trackVerified(options) { status, token ->
+            result = status to token
+            latch.countDown()
+        }
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks()
+        assertTrue(latch.await(LATCH_TIMEOUT, TimeUnit.SECONDS))
+        return result
+    }
+
+    @Test
+    fun test_Radar_trackVerified_ipLevel_withPermission_runsAPreciseCheck() {
+        mockTrackVerifiedSuccess()
+        apiHelperMock.addMockResponse("v1/track", trackResponseWithToken())
+        locationClientMock.getCurrentLocationCount = 0
+
+        val (status, token) = trackVerifiedAndWait(
+            RadarTrackVerifiedOptions(verificationLevel = RadarVerificationLevel.IP)
+        )
+
+        assertEquals(Radar.RadarStatus.SUCCESS, status)
+        assertEquals(RadarVerificationLevel.PRECISE, token?.verificationLevel)
+        assertTrue(locationClientMock.getCurrentLocationCount > 0)
+        assertEquals(40.78382, lastTrackVerifiedBody().getDouble("latitude"), 0.0)
+    }
+
+    @Test
+    fun test_Radar_trackVerified_ipLevel_withCoarsePermissionOnly_runsAPreciseCheck() {
+        mockTrackVerifiedSuccess()
+        permissionsHelperMock.mockFineLocationPermissionGranted = false
+        permissionsHelperMock.mockCoarseLocationPermissionGranted = true
+        apiHelperMock.addMockResponse("v1/track", trackResponseWithToken())
+
+        val (status, _) = trackVerifiedAndWait(
+            RadarTrackVerifiedOptions(verificationLevel = RadarVerificationLevel.IP)
+        )
+
+        assertEquals(Radar.RadarStatus.SUCCESS, status)
+        assertTrue(lastTrackVerifiedBody().has("latitude"))
+    }
+
+    @Test
+    fun test_Radar_trackVerified_ipLevel_withoutPermission_runsAnIpOnlyCheck() {
+        mockTrackVerifiedSuccess()
+        permissionsHelperMock.mockFineLocationPermissionGranted = false
+        apiHelperMock.addMockResponse("v1/track", trackResponseWithToken())
+        Radar.clearVerifiedLocationToken()
+        locationClientMock.getCurrentLocationCount = 0
+
+        val (status, token) = trackVerifiedAndWait(
+            RadarTrackVerifiedOptions(beacons = true, verificationLevel = RadarVerificationLevel.IP)
+        )
+
+        assertEquals(Radar.RadarStatus.SUCCESS, status)
+        assertEquals(RadarVerificationLevel.IP, token?.verificationLevel)
+        assertEquals("no location request and no prompt", 0, locationClientMock.getCurrentLocationCount)
+        assertNull(fraudMock.lastLocation)
+        assertFalse(apiHelperMock.capturedPaths.any { it.startsWith("v1/search/beacons") })
+        val params = lastTrackVerifiedBody()
+        listOf("latitude", "longitude", "accuracy", "locationMetadata").forEach { field ->
+            assertFalse("IP-only check must not send $field", params.has(field))
+        }
+
+        // The IP token is not cached: with permission now granted, getVerifiedLocationToken runs a new check.
+        permissionsHelperMock.mockFineLocationPermissionGranted = true
+        apiHelperMock.queueMockResponses(
+            "v1/config",
+            listOf(RadarTestUtils.jsonObjectFromResource("/get_config_response.json"))
+        )
+        val tracksBefore = apiHelperMock.capturedPaths.count { it == "v1/track" }
+        val latch = CountDownLatch(1)
+        Radar.getVerifiedLocationToken { _, _ -> latch.countDown() }
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks()
+        assertTrue(latch.await(LATCH_TIMEOUT, TimeUnit.SECONDS))
+        assertEquals(tracksBefore + 1, apiHelperMock.capturedPaths.count { it == "v1/track" })
+    }
+
+    @Test
+    fun test_Radar_trackVerified_ipLevel_withLocationServicesOff_runsAnIpOnlyCheck() {
+        mockTrackVerifiedSuccess()
+        permissionsHelperMock.mockLocationServicesEnabled = false
+        apiHelperMock.addMockResponse("v1/track", trackResponseWithToken())
+
+        val (status, token) = trackVerifiedAndWait(
+            RadarTrackVerifiedOptions(verificationLevel = RadarVerificationLevel.IP)
+        )
+
+        assertEquals(Radar.RadarStatus.SUCCESS, status)
+        assertEquals(RadarVerificationLevel.IP, token?.verificationLevel)
+        assertFalse(lastTrackVerifiedBody().has("latitude"))
+    }
+
+    @Test
+    fun test_Radar_trackVerified_preciseLevel_withoutPermission_failsWithPermissionsError() {
+        mockTrackVerifiedSuccess()
+        permissionsHelperMock.mockFineLocationPermissionGranted = false
+        fraudMock.prepareCount = 0
+
+        val (status, _) = trackVerifiedAndWait(RadarTrackVerifiedOptions())
+
+        assertEquals(Radar.RadarStatus.ERROR_PERMISSIONS, status)
+        assertEquals(0, fraudMock.prepareCount)
+        assertFalse(apiHelperMock.capturedPaths.contains("v1/track"))
     }
 
     @Test
