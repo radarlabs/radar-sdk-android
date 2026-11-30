@@ -471,10 +471,9 @@ internal class RadarApiClient(
                 putUserParameters(params, sessionId)
             }
 
+            // Without a location, the server runs an IP-only check.
             if (location != null) {
                 putLocationParameters(params, locationMetadata, location, foreground)
-            } else {
-                params.putOpt("verificationLevel", RadarVerificationLevel.IP.value)
             }
 
             params.putOpt("foreground", foreground)

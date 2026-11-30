@@ -104,11 +104,10 @@ class RadarTrackVerifiedIpTest {
         listOf(
             "latitude", "longitude", "accuracy", "speed", "course", "altitude",
             "verticalAccuracy", "speedAccuracy", "courseAccuracy", "updatedAtMsDiff",
-            "locationMs", "nearbyGeofences"
+            "locationMs", "nearbyGeofences", "verificationLevel"
         ).forEach { field ->
             assertFalse("IP request must not send $field", body.has(field))
         }
-        assertEquals("ip", body.getString("verificationLevel"))
         assertTrue(body.getBoolean("verified"))
         assertEquals("ip reason", body.getString("reason"))
     }
