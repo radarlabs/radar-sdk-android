@@ -62,6 +62,7 @@ class RadarVerifiedLocationToken @JvmOverloads constructor(
     internal companion object {
         private const val FIELD_FORMAT = "format"
         private const val FIELD_USER = "user"
+        private const val FIELD_LOCATION = "location"
         private const val FIELD_EVENTS = "events"
         private const val FIELD_TOKEN = "token"
         private const val FIELD_EXPIRES_AT = "expiresAt"
@@ -96,9 +97,22 @@ class RadarVerifiedLocationToken @JvmOverloads constructor(
 
         private fun fromJwsJson(obj: JSONObject, requestedLevel: RadarVerificationLevel): RadarVerifiedLocationToken? {
             // Preserve the existing JWS parser and its defaults.
-            val user = RadarUser.fromJson(obj.optJSONObject(FIELD_USER))
+            val userObj = obj.optJSONObject(FIELD_USER)
+            val user = if (requestedLevel == RadarVerificationLevel.IP) {
+                // An IP check's user is optional, and it can have no location. Leave that user out
+                // instead of parsing it at 0,0.
+                userObj?.takeIf { it.optJSONObject(FIELD_LOCATION) != null }?.let { RadarUser.fromJson(it) }
+            } else {
+                RadarUser.fromJson(userObj) ?: return null
+            }
             val events = RadarEvent.fromJson(obj.optJSONArray(FIELD_EVENTS))
-            val token: String? = obj.optString(FIELD_TOKEN)
+            val token: String? = if (requestedLevel == RadarVerificationLevel.IP) {
+                // optString gives "" for a missing token and "null" for a JSON null. An IP check
+                // has no other proof of the result, so it needs a real token.
+                (obj.opt(FIELD_TOKEN) as? String)?.takeIf { it.isNotEmpty() } ?: return null
+            } else {
+                obj.optString(FIELD_TOKEN)
+            }
             val expiresAt = RadarUtils.isoStringToDate(obj.optString(FIELD_EXPIRES_AT))
             val expiresIn = obj.optInt(FIELD_EXPIRES_IN)
             val passed = obj.optBoolean(FIELD_PASSED)
@@ -107,7 +121,7 @@ class RadarVerifiedLocationToken @JvmOverloads constructor(
             } ?: emptyArray()
             val id = obj.optString(FIELD_ID)
 
-            if (user == null || events == null || token == null || expiresAt == null) {
+            if (events == null || token == null || expiresAt == null) {
                 return null
             }
 
