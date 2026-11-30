@@ -53,6 +53,9 @@ internal object RadarUtils {
 
     internal const val DEVICE_TYPE = "Android"
 
+    /** The cross-platform SDK type reported for apps that call the SDK directly instead of through a wrapper. */
+    internal const val NATIVE_X_PLATFORM_SDK_TYPE = "Native"
+
     internal val deviceMake = Build.MANUFACTURER
 
     internal fun getLocationAuthorization(context: Context): String {

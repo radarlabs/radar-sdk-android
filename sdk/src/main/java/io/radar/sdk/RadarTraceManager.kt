@@ -143,7 +143,7 @@ internal class RadarTraceManager(
             val record = JSONObject()
                 .put("project", project)
                 .put("sdkVersion", RadarUtils.SDK_VERSION)
-                .put("xPlatformType", if (xPlatform) RadarSettings.getXPlatformSDKType(context) else RadarSettings.NATIVE_X_PLATFORM_SDK_TYPE)
+                .put("xPlatformType", if (xPlatform) RadarSettings.getXPlatformSDKType(context) else RadarUtils.NATIVE_X_PLATFORM_SDK_TYPE)
                 .putOpt("xPlatformVersion", if (xPlatform) RadarSettings.getXPlatformSDKVersion(context) else null)
                 .put("span", span.toJson())
             // If spans are created faster than they can be written, drop new ones instead of queuing without limit.
