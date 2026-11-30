@@ -106,7 +106,13 @@ class RadarVerifiedLocationToken @JvmOverloads constructor(
                 RadarUser.fromJson(userObj) ?: return null
             }
             val events = RadarEvent.fromJson(obj.optJSONArray(FIELD_EVENTS))
-            val token: String? = obj.optString(FIELD_TOKEN)
+            val token: String? = if (requestedLevel == RadarVerificationLevel.IP) {
+                // optString gives "" for a missing token and "null" for a JSON null. An IP check
+                // has no other proof of the result, so it needs a real token.
+                (obj.opt(FIELD_TOKEN) as? String)?.takeIf { it.isNotEmpty() } ?: return null
+            } else {
+                obj.optString(FIELD_TOKEN)
+            }
             val expiresAt = RadarUtils.isoStringToDate(obj.optString(FIELD_EXPIRES_AT))
             val expiresIn = obj.optInt(FIELD_EXPIRES_IN)
             val passed = obj.optBoolean(FIELD_PASSED)

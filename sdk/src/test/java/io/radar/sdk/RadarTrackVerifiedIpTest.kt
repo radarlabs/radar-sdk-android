@@ -238,6 +238,21 @@ class RadarTrackVerifiedIpTest {
     }
 
     @Test
+    fun ipJwsResponseWithoutATokenFails() {
+        listOf(
+            response().apply { remove("token") },
+            response().put("token", JSONObject.NULL),
+            response().put("token", "")
+        ).forEach { obj ->
+            val result = track(obj, location = null)
+
+            assertEquals(RadarStatus.ERROR_SERVER, result.status)
+            assertNull(result.token)
+            assertTrue(verifiedReceiver.tokens.isEmpty())
+        }
+    }
+
+    @Test
     fun ipJwsResponseWithoutEventsFails() {
         val before = stateSnapshot()
         val result = track(response().apply { remove("events") }, location = null)
