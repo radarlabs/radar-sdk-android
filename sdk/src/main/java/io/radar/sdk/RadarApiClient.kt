@@ -482,7 +482,8 @@ internal class RadarApiClient(
             params.putOpt("source", Radar.stringForSource(source))
             putDeviceParameters(params)
 
-            if (tripOptions != null) {
+            // An IP-only check has no location, so the server does not use trips for it.
+            if (location != null && tripOptions != null) {
                 val tripOptionsObj = JSONObject()
                 tripOptionsObj.putOpt("version", "2")
                 tripOptionsObj.putOpt("externalId", tripOptions.externalId)

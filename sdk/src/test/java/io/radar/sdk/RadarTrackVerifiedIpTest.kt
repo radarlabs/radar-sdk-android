@@ -113,6 +113,22 @@ class RadarTrackVerifiedIpTest {
     }
 
     @Test
+    fun ipRequestSendsNoTripOptions() {
+        RadarSettings.setTripOptions(context, RadarTripOptions("ip-trip"))
+        try {
+            val ipHandle = RecordingFraudHandle()
+            track(response(), location = null, handle = ipHandle)
+            assertFalse(JSONObject(ipHandle.bodies.single()).has("tripOptions"))
+
+            val preciseHandle = RecordingFraudHandle()
+            track(response(), location = testLocation(), handle = preciseHandle)
+            assertTrue(JSONObject(preciseHandle.bodies.single()).has("tripOptions"))
+        } finally {
+            RadarSettings.setTripOptions(context, null)
+        }
+    }
+
+    @Test
     fun preciseRequestKeepsLocationFieldsAndNoLevel() {
         val handle = RecordingFraudHandle()
         track(response(), location = testLocation(), handle = handle)
