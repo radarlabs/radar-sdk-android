@@ -532,15 +532,18 @@ internal class RadarApiClient(
             }
             putApplicationParameters(params)
 
-            if (Radar.getTrackingOptions().useMotion) {
-                locationMetadata.putOpt("motionActivityData", RadarState.getLastMotionActivity(context))
-                location?.let { putMotionMetadata(locationMetadata, it) }
+            // An IP-only check has no location, so it sends no motion or pressure data either.
+            if (location != null) {
+                if (Radar.getTrackingOptions().useMotion) {
+                    locationMetadata.putOpt("motionActivityData", RadarState.getLastMotionActivity(context))
+                    putMotionMetadata(locationMetadata, location)
 
-                params.putOpt("locationMetadata", locationMetadata)
-            }
-            if (Radar.getTrackingOptions().usePressure) {
-                if (RadarState.getLastPressure(context) != null) {
-                    locationMetadata.putOpt("pressureHPa", RadarState.getLastPressure(context))
+                    params.putOpt("locationMetadata", locationMetadata)
+                }
+                if (Radar.getTrackingOptions().usePressure) {
+                    if (RadarState.getLastPressure(context) != null) {
+                        locationMetadata.putOpt("pressureHPa", RadarState.getLastPressure(context))
+                    }
                 }
             }
 

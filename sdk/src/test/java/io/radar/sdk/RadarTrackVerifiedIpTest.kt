@@ -119,6 +119,32 @@ class RadarTrackVerifiedIpTest {
     }
 
     @Test
+    fun ipRequestSendsNoMotionOrPressureData() {
+        RadarSettings.removeRemoteTrackingOptions(context)
+        RadarSettings.setTrackingOptions(
+            context,
+            Radar.getTrackingOptions().copy(useMotion = true, usePressure = true)
+        )
+        RadarState.setLastMotionActivity(context, JSONObject().put("type", "stationary"))
+        RadarState.setLastPressure(context, JSONObject().put("pressure", 1000.0))
+        try {
+            val ipHandle = RecordingFraudHandle()
+            track(response(), location = null, handle = ipHandle)
+            assertFalse(JSONObject(ipHandle.bodies.single()).has("locationMetadata"))
+
+            // With the same options, a precise request still sends the data.
+            val preciseHandle = RecordingFraudHandle()
+            track(response(), location = testLocation(), handle = preciseHandle)
+            val metadata = JSONObject(preciseHandle.bodies.single()).getJSONObject("locationMetadata")
+            assertTrue(metadata.has("motionActivityData"))
+            assertTrue(metadata.has("pressureHPa"))
+        } finally {
+            RadarState.setLastMotionActivity(context, null)
+            RadarState.setLastPressure(context, null)
+        }
+    }
+
+    @Test
     fun ipRequestSendsNoTripOptions() {
         RadarSettings.setTripOptions(context, RadarTripOptions("ip-trip"))
         try {
