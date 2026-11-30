@@ -83,9 +83,11 @@ class RadarTrackVerifiedIpTest {
                 longitude = 2.0
             }
         )
-        RadarSettings.updateLastTrackedTime(context)
-        // An IP check that wrote the last tracked time would now write a later value.
-        Thread.sleep(5)
+        // A fixed old value (in seconds, like updateLastTrackedTime), so any rewrite changes it.
+        context.getSharedPreferences("RadarSDK", Context.MODE_PRIVATE)
+            .edit()
+            .putLong("last_tracked_time", 1_000L)
+            .commit()
     }
 
     @After
