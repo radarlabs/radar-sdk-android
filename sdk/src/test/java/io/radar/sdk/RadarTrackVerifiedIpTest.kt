@@ -83,7 +83,11 @@ class RadarTrackVerifiedIpTest {
                 longitude = 2.0
             }
         )
-        // A fixed old value (in seconds, like updateLastTrackedTime), so any rewrite changes it.
+        // Store a fixed old last tracked time, so the state snapshot shows if an IP check writes it.
+        // Do not use RadarSettings.updateLastTrackedTime here: it stores whole seconds, so a rewrite
+        // in the same second gives the same value, and the snapshot cannot catch it.
+        // "RadarSDK" and "last_tracked_time" are the preference file and key that RadarSettings uses
+        // (they are private there). 1000 s is in seconds, the same unit.
         context.getSharedPreferences("RadarSDK", Context.MODE_PRIVATE)
             .edit()
             .putLong("last_tracked_time", 1_000L)
