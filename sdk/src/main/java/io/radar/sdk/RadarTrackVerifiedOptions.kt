@@ -5,15 +5,15 @@ import io.radar.sdk.model.RadarVerificationLevel
 /**
  * Options for [Radar.trackVerified].
  *
- * @param[beacons] A boolean indicating whether to range beacons.
- * @param[desiredAccuracy] The desired accuracy.
+ * @param[beacons] A boolean indicating whether to range beacons. Ignored in an IP-only check.
+ * @param[desiredAccuracy] The desired accuracy. Ignored in an IP-only check.
  * @param[reason] An optional reason, displayed in the dashboard and reports.
  * @param[transactionId] An optional transaction ID, displayed in the dashboard and reports.
  * @param[verificationLevel] The level of check to run. [RadarVerificationLevel.PRECISE] (the default)
  * always uses the device location. [RadarVerificationLevel.IP] uses the device location when the app
  * already has location permission and location services are on; otherwise it runs an IP-only check,
- * with no location request and no permission prompt. The token's `verificationLevel` tells which
- * check ran.
+ * with no location request and no permission prompt. An IP-only check ignores [beacons] and
+ * [desiredAccuracy]. The token's `verificationLevel` tells which check ran.
  */
 data class RadarTrackVerifiedOptions(
     val beacons: Boolean = false,
