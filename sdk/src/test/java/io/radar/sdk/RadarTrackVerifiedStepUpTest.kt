@@ -217,7 +217,10 @@ class RadarTrackVerifiedStepUpTest {
         val (status, token) = trackVerified(options(RadarVerificationLevel.IP))
         assertEquals(Radar.RadarStatus.SUCCESS, status)
         assertEquals(RadarVerificationLevel.IP, token?.verificationLevel)
-        return lastBody().also { assertFalse(it.has("latitude")) }
+        return lastBody().also {
+            assertFalse(it.has("latitude"))
+            assertEquals("ip", it.getString("verificationLevel"))
+        }
     }
 
     private fun preciseCheck(reason: String = "trade", transactionId: String = "action-1"): JSONObject = track(RadarVerificationLevel.PRECISE, reason, transactionId)
