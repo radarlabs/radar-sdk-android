@@ -15,6 +15,10 @@ internal class RadarSDKFraudMock : RadarSDKFraud() {
 
     internal var lastHandle: StubFraudHandle? = null
 
+    internal var prepareCount = 0
+
+    internal var lastLocation: Location? = null
+
     class StubFraudHandle(private val payload: String) {
         val sealOptions = mutableListOf<Map<String, Any?>>()
 
@@ -31,6 +35,8 @@ internal class RadarSDKFraudMock : RadarSDKFraud() {
         googlePlayProjectNumber: Long?,
         callback: (Radar.RadarStatus, RadarPreparedFraudPayload?) -> Unit
     ) {
+        prepareCount++
+        lastLocation = location
         val handle = StubFraudHandle(mockPayload)
         lastHandle = handle
         callback(mockStatus, RadarPreparedFraudPayload(handle))

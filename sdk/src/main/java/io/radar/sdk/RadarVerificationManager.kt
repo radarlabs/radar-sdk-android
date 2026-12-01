@@ -17,6 +17,7 @@ import io.radar.sdk.model.RadarEvent
 import io.radar.sdk.model.RadarGeofence
 import io.radar.sdk.model.RadarResponseFormat
 import io.radar.sdk.model.RadarUser
+import io.radar.sdk.model.RadarVerificationLevel
 import io.radar.sdk.model.RadarVerifiedLocationToken
 import java.net.InetAddress
 import java.net.NetworkInterface
@@ -45,11 +46,20 @@ internal class RadarVerificationManager(
     private var expectedCountryCode: String? = null
     private var expectedStateCode: String? = null
     private var expectedAddress: String? = null
+
+    // The same checks that RadarLocationManager.getLocation makes before it fails with ERROR_PERMISSIONS.
+    private fun canGetLocationWithoutPrompt(): Boolean {
+        val permissionsHelper = Radar.locationManager.permissionsHelper
+        return permissionsHelper.locationServicesEnabled(context) &&
+            (permissionsHelper.fineLocationPermissionGranted(context) || permissionsHelper.coarseLocationPermissionGranted(context))
+    }
+
     fun trackVerified(
         beacons: Boolean = false,
         desiredAccuracy: RadarTrackingOptions.RadarTrackingOptionsDesiredAccuracy = RadarTrackingOptions.RadarTrackingOptionsDesiredAccuracy.MEDIUM,
         reason: String? = null,
         transactionId: String? = null,
+        verificationLevel: RadarVerificationLevel = RadarVerificationLevel.PRECISE,
         callback: Radar.RadarTrackVerifiedCallback? = null
     ) {
         val verificationManager = this
@@ -65,6 +75,40 @@ internal class RadarVerificationManager(
         }
         val tracedCallback = trace.endingWith(callback)
 
+        // Handles the precise and the IP-only track response. Only a precise token is cached, so
+        // getVerifiedLocationToken and startTrackingVerified keep returning precise tokens.
+        fun trackApiCallback(cacheToken: Boolean) = object : RadarApiClient.RadarTrackApiCallback {
+            override fun onComplete(
+                status: Radar.RadarStatus,
+                res: JSONObject?,
+                events: Array<RadarEvent>?,
+                user: RadarUser?,
+                nearbyGeofences: Array<RadarGeofence>?,
+                config: RadarConfig?,
+                token: RadarVerifiedLocationToken?
+            ) {
+                if (status == Radar.RadarStatus.SUCCESS) {
+                    revealRiskManager.clearRevealRiskId()
+
+                    Radar.locationManager.updateTrackingFromMeta(
+                        config?.meta
+                    )
+                }
+                if (cacheToken && token != null) {
+                    verificationManager.lastToken = token
+                    verificationManager.lastTokenElapsedRealtime = SystemClock.elapsedRealtime()
+                    verificationManager.lastTokenBeacons = lastTokenBeacons
+                }
+                Radar.handler.post {
+                    if (status != Radar.RadarStatus.SUCCESS) {
+                        Radar.sendError(status)
+                    }
+
+                    tracedCallback.onComplete(status, token)
+                }
+            }
+        }
+
         val continueWithConfig = { status: Radar.RadarStatus, config: RadarConfig?, chosenVerifiedHost: String? ->
             if (status != Radar.RadarStatus.SUCCESS || config == null) {
                 Radar.handler.post {
@@ -73,6 +117,32 @@ internal class RadarVerificationManager(
                     }
 
                     tracedCallback.onComplete(status)
+                }
+            } else if (verificationLevel == RadarVerificationLevel.IP && !canGetLocationWithoutPrompt()) {
+                // An IP-only check: no location request, no permission prompt, and no beacons.
+                RadarSDKFraud.prepareFraudPayload(context, logger, null, config.googlePlayProjectNumber, parentSpan = trace) { status, preparedPayload ->
+                    if (status != RadarStatus.SUCCESS || preparedPayload == null) {
+                        tracedCallback.onComplete(
+                            if (status == RadarStatus.SUCCESS) RadarStatus.ERROR_BAD_REQUEST else status
+                        )
+                        return@prepareFraudPayload
+                    }
+
+                    Radar.apiClient.trackIp(
+                        stopped = RadarState.getStopped(verificationManager.context),
+                        foreground = RadarActivityLifecycleCallbacks.foreground,
+                        encrypted = false,
+                        expectedCountryCode = verificationManager.expectedCountryCode,
+                        expectedStateCode = verificationManager.expectedStateCode,
+                        expectedAddress = verificationManager.expectedAddress,
+                        reason = reason ?: "manual",
+                        transactionId = transactionId,
+                        revealRiskId = revealRiskManager.getRevealRiskId(),
+                        preparedFraudPayload = preparedPayload,
+                        callback = trackApiCallback(cacheToken = false),
+                        verifiedHostOverride = chosenVerifiedHost,
+                        parentSpan = trace
+                    )
                 }
             } else {
                 val googlePlayProjectNumber = config.googlePlayProjectNumber
@@ -124,37 +194,7 @@ internal class RadarVerificationManager(
                                         transactionId,
                                         revealRiskManager.getRevealRiskId(),
                                         preparedPayload,
-                                        callback = object : RadarApiClient.RadarTrackApiCallback {
-                                            override fun onComplete(
-                                                status: Radar.RadarStatus,
-                                                res: JSONObject?,
-                                                events: Array<RadarEvent>?,
-                                                user: RadarUser?,
-                                                nearbyGeofences: Array<RadarGeofence>?,
-                                                config: RadarConfig?,
-                                                token: RadarVerifiedLocationToken?
-                                            ) {
-                                                if (status == Radar.RadarStatus.SUCCESS) {
-                                                    revealRiskManager.clearRevealRiskId()
-
-                                                    Radar.locationManager.updateTrackingFromMeta(
-                                                        config?.meta
-                                                    )
-                                                }
-                                                if (token != null) {
-                                                    verificationManager.lastToken = token
-                                                    verificationManager.lastTokenElapsedRealtime = SystemClock.elapsedRealtime()
-                                                    verificationManager.lastTokenBeacons = lastTokenBeacons
-                                                }
-                                                Radar.handler.post {
-                                                    if (status != Radar.RadarStatus.SUCCESS) {
-                                                        Radar.sendError(status)
-                                                    }
-
-                                                    tracedCallback.onComplete(status, token)
-                                                }
-                                            }
-                                        },
+                                        callback = trackApiCallback(cacheToken = true),
                                         verifiedHostOverride = chosenVerifiedHost,
                                         parentSpan = trace
                                     )
@@ -300,7 +340,7 @@ internal class RadarVerificationManager(
             RadarTrackingOptions.RadarTrackingOptionsDesiredAccuracy.HIGH,
             reason,
             null,
-            object : Radar.RadarTrackVerifiedCallback {
+            callback = object : Radar.RadarTrackVerifiedCallback {
                 override fun onComplete(
                     status: Radar.RadarStatus,
                     token: RadarVerifiedLocationToken?
@@ -490,7 +530,7 @@ internal class RadarVerificationManager(
             return
         }
 
-        this.trackVerified(beacons, desiredAccuracy, "last_token_invalid", null, callback)
+        this.trackVerified(beacons, desiredAccuracy, "last_token_invalid", null, callback = callback)
     }
 
     fun clearVerifiedLocationToken() {
