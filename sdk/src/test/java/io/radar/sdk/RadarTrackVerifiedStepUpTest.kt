@@ -145,6 +145,17 @@ class RadarTrackVerifiedStepUpTest {
     }
 
     @Test
+    fun linkBelongsToTheUserThatSentTheIpCheck() {
+        apiHelper.onRequest = { path -> if (path == "v1/track") Radar.setUserId("user-2") }
+        ipCheck(stepUp("ip-check-1"))
+        apiHelper.onRequest = null
+
+        Radar.setUserId("user-1")
+        withPermission()
+        assertEquals("ip-check-1", preciseCheck().optString("previousCheckId"))
+    }
+
+    @Test
     fun failedPreciseCheckKeepsTheLinkForTheRetry() {
         ipCheck(stepUp("ip-check-1"))
 

@@ -156,6 +156,9 @@ internal class RadarVerificationManager(
                         return@prepareFraudPayload
                     }
 
+                    // Save the link for the user that sends the request. The app can change the user
+                    // while the request is in flight.
+                    val requestUserId = RadarSettings.getUserId(context)
                     Radar.apiClient.trackIp(
                         stopped = RadarState.getStopped(verificationManager.context),
                         foreground = RadarActivityLifecycleCallbacks.foreground,
@@ -171,7 +174,7 @@ internal class RadarVerificationManager(
                             if (linkStepUp && token != null && token._id.isNotEmpty() &&
                                 token.requiredVerificationLevel == RadarVerificationLevel.PRECISE
                             ) {
-                                stepUpLink = StepUpLink(token._id, RadarSettings.getUserId(context), reason, transactionId)
+                                stepUpLink = StepUpLink(token._id, requestUserId, reason, transactionId)
                             }
                         },
                         verifiedHostOverride = chosenVerifiedHost,

@@ -23,6 +23,12 @@ internal class RadarApiHelperMock : RadarApiHelper() {
     internal var mockThrowable: Throwable? = null
 
     /**
+     * Called with the path of each request after the request body is prepared, before the response.
+     * Use it to change SDK state while a request is in flight.
+     */
+    internal var onRequest: ((String) -> Unit)? = null
+
+    /**
      * The JSON responses that are expected to be returned by various URL requests. Call
      * `setMockResponse()` to associate a response with a URL.
      */
@@ -103,6 +109,7 @@ internal class RadarApiHelperMock : RadarApiHelper() {
             }
             return
         }
+        onRequest?.invoke(path)
 
         if (path == "v1/traces") {
             requestParams?.let { capturedTracePayloads.add(it) }
