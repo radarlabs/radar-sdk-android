@@ -38,6 +38,9 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
+// The request field for the step-up link. The server has not confirmed the name yet.
+private const val PREVIOUS_CHECK_ID = "previousCheckId"
+
 internal class RadarApiClient(
     private val context: Context,
     private var logger: RadarLogger,
@@ -354,7 +357,8 @@ internal class RadarApiClient(
         preparedFraudPayload: RadarPreparedFraudPayload? = null,
         callback: RadarTrackApiCallback? = null,
         verifiedHostOverride: String? = null,
-        parentSpan: RadarTraceSpan? = null
+        parentSpan: RadarTraceSpan? = null,
+        previousCheckId: String? = null
     ) {
         trackInternal(
             location,
@@ -374,7 +378,8 @@ internal class RadarApiClient(
             preparedFraudPayload,
             callback,
             verifiedHostOverride,
-            parentSpan
+            parentSpan,
+            previousCheckId
         )
     }
 
@@ -417,7 +422,9 @@ internal class RadarApiClient(
             preparedFraudPayload = preparedFraudPayload,
             callback = callback,
             verifiedHostOverride = verifiedHostOverride,
-            parentSpan = parentSpan
+            parentSpan = parentSpan,
+            // An IP-only check never links to an earlier check.
+            previousCheckId = null
         )
     }
 
@@ -440,7 +447,8 @@ internal class RadarApiClient(
         preparedFraudPayload: RadarPreparedFraudPayload?,
         callback: RadarTrackApiCallback?,
         verifiedHostOverride: String?,
-        parentSpan: RadarTraceSpan?
+        parentSpan: RadarTraceSpan?,
+        previousCheckId: String?
     ) {
         val publishableKey = RadarSettings.getPublishableKey(context)
         if (publishableKey == null) {
@@ -528,6 +536,10 @@ internal class RadarApiClient(
                 }
                 if (revealRiskId != null) {
                     params.put("revealRiskId", revealRiskId)
+                }
+                // The IP-only check that asked for this precise check (step-up).
+                if (previousCheckId != null) {
+                    params.put(PREVIOUS_CHECK_ID, previousCheckId)
                 }
             }
             putApplicationParameters(params)

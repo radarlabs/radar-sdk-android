@@ -47,6 +47,17 @@ internal class RadarVerificationManager(
     private var expectedStateCode: String? = null
     private var expectedAddress: String? = null
 
+    // The IP-only check that asked for a precise check (step-up), with the values of that call. The next
+    // precise trackVerified call sends previousCheckId only if it has the same user ID, reason, and
+    // transaction ID. This is kept in memory only, so it does not survive an app restart.
+    private data class StepUpLink(
+        val previousCheckId: String,
+        val userId: String?,
+        val reason: String?,
+        val transactionId: String?
+    )
+    private var stepUpLink: StepUpLink? = null
+
     // The same checks that RadarLocationManager.getLocation makes before it fails with ERROR_PERMISSIONS.
     private fun canGetLocationWithoutPrompt(): Boolean {
         val permissionsHelper = Radar.locationManager.permissionsHelper
@@ -54,12 +65,19 @@ internal class RadarVerificationManager(
             (permissionsHelper.fineLocationPermissionGranted(context) || permissionsHelper.coarseLocationPermissionGranted(context))
     }
 
+    private fun matchingPreviousCheckId(reason: String?, transactionId: String?): String? = stepUpLink?.takeIf {
+        it.userId == RadarSettings.getUserId(context) && it.reason == reason && it.transactionId == transactionId
+    }?.previousCheckId
+
     fun trackVerified(
         beacons: Boolean = false,
         desiredAccuracy: RadarTrackingOptions.RadarTrackingOptionsDesiredAccuracy = RadarTrackingOptions.RadarTrackingOptionsDesiredAccuracy.MEDIUM,
         reason: String? = null,
         transactionId: String? = null,
         verificationLevel: RadarVerificationLevel = RadarVerificationLevel.PRECISE,
+        // True only for the public trackVerified calls. startTrackingVerified and
+        // getVerifiedLocationToken do not take part in step-up, so they do not read or change the link.
+        linkStepUp: Boolean = false,
         callback: Radar.RadarTrackVerifiedCallback? = null
     ) {
         val verificationManager = this
@@ -77,7 +95,11 @@ internal class RadarVerificationManager(
 
         // Handles the precise and the IP-only track response. Only a precise token is cached, so
         // getVerifiedLocationToken and startTrackingVerified keep returning precise tokens.
-        fun trackApiCallback(cacheToken: Boolean) = object : RadarApiClient.RadarTrackApiCallback {
+        // [onSuccess] runs before the callback, only when the status is SUCCESS.
+        fun trackApiCallback(
+            cacheToken: Boolean,
+            onSuccess: (RadarVerifiedLocationToken?) -> Unit
+        ) = object : RadarApiClient.RadarTrackApiCallback {
             override fun onComplete(
                 status: Radar.RadarStatus,
                 res: JSONObject?,
@@ -93,6 +115,8 @@ internal class RadarVerificationManager(
                     Radar.locationManager.updateTrackingFromMeta(
                         config?.meta
                     )
+
+                    onSuccess(token)
                 }
                 if (cacheToken && token != null) {
                     verificationManager.lastToken = token
@@ -120,6 +144,10 @@ internal class RadarVerificationManager(
                 }
             } else if (verificationLevel == RadarVerificationLevel.IP && !canGetLocationWithoutPrompt()) {
                 // An IP-only check: no location request, no permission prompt, and no beacons.
+                // Each IP-only check starts a new step-up attempt.
+                if (linkStepUp) {
+                    stepUpLink = null
+                }
                 RadarSDKFraud.prepareFraudPayload(context, logger, null, config.googlePlayProjectNumber, parentSpan = trace) { status, preparedPayload ->
                     if (status != RadarStatus.SUCCESS || preparedPayload == null) {
                         tracedCallback.onComplete(
@@ -139,7 +167,13 @@ internal class RadarVerificationManager(
                         transactionId = transactionId,
                         revealRiskId = revealRiskManager.getRevealRiskId(),
                         preparedFraudPayload = preparedPayload,
-                        callback = trackApiCallback(cacheToken = false),
+                        callback = trackApiCallback(cacheToken = false) { token ->
+                            if (linkStepUp && token != null && token._id.isNotEmpty() &&
+                                token.requiredVerificationLevel == RadarVerificationLevel.PRECISE
+                            ) {
+                                stepUpLink = StepUpLink(token._id, RadarSettings.getUserId(context), reason, transactionId)
+                            }
+                        },
                         verifiedHostOverride = chosenVerifiedHost,
                         parentSpan = trace
                     )
@@ -194,9 +228,16 @@ internal class RadarVerificationManager(
                                         transactionId,
                                         revealRiskManager.getRevealRiskId(),
                                         preparedPayload,
-                                        callback = trackApiCallback(cacheToken = true),
+                                        // A successful precise check ends the step-up attempt, also when the
+                                        // link did not match (the app started a new attempt).
+                                        callback = trackApiCallback(cacheToken = true) {
+                                            if (linkStepUp) {
+                                                stepUpLink = null
+                                            }
+                                        },
                                         verifiedHostOverride = chosenVerifiedHost,
-                                        parentSpan = trace
+                                        parentSpan = trace,
+                                        previousCheckId = if (linkStepUp) matchingPreviousCheckId(reason, transactionId) else null
                                     )
                                 }
 
