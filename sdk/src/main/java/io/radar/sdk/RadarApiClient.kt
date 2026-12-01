@@ -160,7 +160,7 @@ internal class RadarApiClient(
             headers["X-Radar-X-Platform-SDK-Type"] = RadarSettings.getXPlatformSDKType(context)
             headers["X-Radar-X-Platform-SDK-Version"] = RadarSettings.getXPlatformSDKVersion(context)
         } else {
-            headers["X-Radar-X-Platform-SDK-Type"] = "Native"
+            headers["X-Radar-X-Platform-SDK-Type"] = RadarUtils.NATIVE_X_PLATFORM_SDK_TYPE
         }
         val product = RadarSettings.getProduct(context)
         if (product != null) {
@@ -2238,7 +2238,7 @@ internal class RadarApiClient(
             params.putOpt("xPlatformType", RadarSettings.getXPlatformSDKType(context))
             params.putOpt("xPlatformSDKVersion", RadarSettings.getXPlatformSDKVersion(context))
         } else {
-            params.putOpt("xPlatformType", "Native")
+            params.putOpt("xPlatformType", RadarUtils.NATIVE_X_PLATFORM_SDK_TYPE)
         }
     }
 
