@@ -1595,6 +1595,7 @@ object Radar {
             reason = reason,
             transactionId = transactionId,
             verificationLevel = verificationLevel,
+            linkStepUp = true,
             callback = callback
         )
     }

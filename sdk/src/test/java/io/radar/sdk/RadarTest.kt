@@ -4850,6 +4850,7 @@ class RadarTest {
         listOf("latitude", "longitude", "accuracy", "locationMetadata").forEach { field ->
             assertFalse("IP-only check must not send $field", params.has(field))
         }
+        assertEquals("ip", params.getString("verificationLevel"))
 
         // The IP token is not cached: with permission now granted, getVerifiedLocationToken runs a new check.
         permissionsHelperMock.mockFineLocationPermissionGranted = true
