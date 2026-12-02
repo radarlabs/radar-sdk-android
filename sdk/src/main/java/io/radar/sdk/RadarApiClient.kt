@@ -338,7 +338,10 @@ internal class RadarApiClient(
         )
     }
 
-    /** Sends a track request with a device location. */
+    /**
+     * Sends a track request with a device location. A non-null [verifiedRequest] makes it a verified
+     * request.
+     */
     internal fun track(
         location: Location,
         stopped: Boolean,
@@ -346,41 +349,11 @@ internal class RadarApiClient(
         source: RadarLocationSource,
         replayed: Boolean,
         beacons: Array<RadarBeacon>?,
-        verified: Boolean = false,
-        encrypted: Boolean? = false,
-        expectedCountryCode: String? = null,
-        expectedStateCode: String? = null,
-        expectedAddress: String? = null,
-        reason: String? = null,
-        transactionId: String? = null,
-        revealRiskId: String? = null,
-        preparedFraudPayload: RadarPreparedFraudPayload? = null,
+        verifiedRequest: RadarVerifiedTrackRequest? = null,
         callback: RadarTrackApiCallback? = null,
-        verifiedHostOverride: String? = null,
-        parentSpan: RadarTraceSpan? = null,
-        previousCheckId: String? = null
+        parentSpan: RadarTraceSpan? = null
     ) {
-        trackInternal(
-            location,
-            stopped,
-            foreground,
-            source,
-            replayed,
-            beacons,
-            verified,
-            encrypted,
-            expectedCountryCode,
-            expectedStateCode,
-            expectedAddress,
-            reason,
-            transactionId,
-            revealRiskId,
-            preparedFraudPayload,
-            callback,
-            verifiedHostOverride,
-            parentSpan,
-            previousCheckId
-        )
+        trackInternal(location, stopped, foreground, source, replayed, beacons, verifiedRequest, callback, parentSpan)
     }
 
     /**
@@ -388,19 +361,11 @@ internal class RadarApiClient(
      * response does not change location, geofence, or trip state. The source is always
      * FOREGROUND_LOCATION, so the request is sent now and never batched.
      */
-    internal fun trackIp(
+    internal fun trackIpOnly(
         stopped: Boolean,
         foreground: Boolean,
-        encrypted: Boolean? = false,
-        expectedCountryCode: String? = null,
-        expectedStateCode: String? = null,
-        expectedAddress: String? = null,
-        reason: String? = null,
-        transactionId: String? = null,
-        revealRiskId: String? = null,
-        preparedFraudPayload: RadarPreparedFraudPayload? = null,
+        verifiedRequest: RadarVerifiedTrackRequest,
         callback: RadarTrackApiCallback? = null,
-        verifiedHostOverride: String? = null,
         parentSpan: RadarTraceSpan? = null
     ) {
         trackInternal(
@@ -411,24 +376,14 @@ internal class RadarApiClient(
             source = RadarLocationSource.FOREGROUND_LOCATION,
             replayed = false,
             beacons = null,
-            verified = true,
-            encrypted = encrypted,
-            expectedCountryCode = expectedCountryCode,
-            expectedStateCode = expectedStateCode,
-            expectedAddress = expectedAddress,
-            reason = reason,
-            transactionId = transactionId,
-            revealRiskId = revealRiskId,
-            preparedFraudPayload = preparedFraudPayload,
-            callback = callback,
-            verifiedHostOverride = verifiedHostOverride,
-            parentSpan = parentSpan,
             // An IP-only check never links to an earlier check.
-            previousCheckId = null
+            verifiedRequest = verifiedRequest.copy(previousCheckId = null),
+            callback = callback,
+            parentSpan = parentSpan
         )
     }
 
-    /** A null [location] is only valid for a verified request (see [trackIp]). */
+    /** A null [location] is only valid for a verified request (see [trackIpOnly]). */
     private fun trackInternal(
         location: Location?,
         stopped: Boolean,
@@ -436,19 +391,9 @@ internal class RadarApiClient(
         source: RadarLocationSource,
         replayed: Boolean,
         beacons: Array<RadarBeacon>?,
-        verified: Boolean,
-        encrypted: Boolean?,
-        expectedCountryCode: String?,
-        expectedStateCode: String?,
-        expectedAddress: String?,
-        reason: String?,
-        transactionId: String?,
-        revealRiskId: String?,
-        preparedFraudPayload: RadarPreparedFraudPayload?,
+        verifiedRequest: RadarVerifiedTrackRequest?,
         callback: RadarTrackApiCallback?,
-        verifiedHostOverride: String?,
-        parentSpan: RadarTraceSpan?,
-        previousCheckId: String?
+        parentSpan: RadarTraceSpan?
     ) {
         val publishableKey = RadarSettings.getPublishableKey(context)
         if (publishableKey == null) {
@@ -457,15 +402,15 @@ internal class RadarApiClient(
             return
         }
 
-        val requestedLevel = if (location == null) RadarVerificationLevel.IP else RadarVerificationLevel.PRECISE
+        val verified = verifiedRequest != null
+        val ipOnly = location == null
+        val requestedLevel = if (ipOnly) RadarVerificationLevel.IP else RadarVerificationLevel.PRECISE
 
         val params = JSONObject()
         val options = Radar.getTrackingOptions()
-        val tripOptions = RadarSettings.getTripOptions(context)
         val anonymous = RadarSettings.getAnonymousTrackingEnabled(context)
         // Anonymous tracks don't send a session, so the response has no sampling decision for one.
         var sessionId: String? = null
-        val locationMetadata = JSONObject()
         try {
             params.putOpt("anonymous", anonymous)
             if (anonymous) {
@@ -479,6 +424,7 @@ internal class RadarApiClient(
                 putUserParameters(params, sessionId)
             }
 
+            val locationMetadata = JSONObject()
             // The server runs an IP-only check only when the request has no location and asks for it
             // with verificationLevel "ip". A request with a location is always a precise check.
             if (location != null) {
@@ -493,20 +439,9 @@ internal class RadarApiClient(
             params.putOpt("source", Radar.stringForSource(source))
             putDeviceParameters(params)
 
-            // An IP-only check has no location, so the server does not use trips for it.
-            if (location != null && tripOptions != null) {
-                val tripOptionsObj = JSONObject()
-                tripOptionsObj.putOpt("version", "2")
-                tripOptionsObj.putOpt("externalId", tripOptions.externalId)
-                tripOptionsObj.putOpt("metadata", tripOptions.metadata)
-                tripOptionsObj.putOpt("destinationGeofenceTag", tripOptions.destinationGeofenceTag)
-                tripOptionsObj.putOpt("destinationGeofenceExternalId", tripOptions.destinationGeofenceExternalId)
-                tripOptionsObj.putOpt("mode", Radar.stringForMode(tripOptions.mode))
-                params.putOpt("tripOptions", tripOptionsObj)
-            }
-            if (location != null && options.syncGeofences != RadarTrackingOptions.RadarTrackingOptionsSyncGeofences.NONE) {
-                params.putOpt("nearbyGeofences", true)
-                params.putOpt("nearbyGeofencesLimit", options.syncGeofencesLimit)
+            // An IP-only check has no location, so the server does not use trips or nearby geofences for it.
+            if (location != null) {
+                putTripAndNearbyGeofenceParameters(params, options)
             }
             if (beacons != null) {
                 params.putOpt("beacons", RadarBeacon.toJson(beacons))
@@ -514,54 +449,21 @@ internal class RadarApiClient(
             params.putOpt("locationAuthorization", RadarUtils.getLocationAuthorization(context))
             params.putOpt("locationAccuracyAuthorization", RadarUtils.getLocationAccuracyAuthorization(context))
             params.putOpt("notificationAuthorization", RadarUtils.getNotificationAuthorization(context))
-            params.putOpt("trackingOptions", Radar.getTrackingOptions().toJson())
+            params.putOpt("trackingOptions", options.toJson())
             val usingRemoteTrackingOptions = RadarSettings.getTracking(context) && RadarSettings.getRemoteTrackingOptions(context) != null
             params.putOpt("usingRemoteTrackingOptions", usingRemoteTrackingOptions)
             params.putOpt("locationServicesProvider", RadarSettings.getLocationServicesProvider(context))
 
             params.putOpt("verified", verified)
-            if (verified) {
-                params.putOpt("encrypted", encrypted)
-                if (expectedCountryCode != null) {
-                    params.putOpt("expectedCountryCode", expectedCountryCode)
-                }
-                if (expectedStateCode != null) {
-                    params.putOpt("expectedStateCode", expectedStateCode)
-                }
-                if (expectedAddress != null) {
-                    params.putOpt("expectedAddress", expectedAddress)
-                }
-                if (reason != null) {
-                    params.putOpt("reason", reason)
-                }
-                if (transactionId != null) {
-                    params.putOpt("transactionId", transactionId)
-                }
-                if (revealRiskId != null) {
-                    params.put("revealRiskId", revealRiskId)
-                }
-                // The IP-only check that asked for this precise check (step-up).
-                if (previousCheckId != null) {
-                    params.put(PREVIOUS_CHECK_ID, previousCheckId)
-                }
+            if (verifiedRequest != null) {
+                putVerifiedParameters(params, verifiedRequest)
             }
             putApplicationParameters(params)
 
             // An IP-only check has no location, so it sends no motion or pressure data either.
             if (location != null) {
-                if (Radar.getTrackingOptions().useMotion) {
-                    locationMetadata.putOpt("motionActivityData", RadarState.getLastMotionActivity(context))
-                    putMotionMetadata(locationMetadata, location)
-
-                    params.putOpt("locationMetadata", locationMetadata)
-                }
-                if (Radar.getTrackingOptions().usePressure) {
-                    if (RadarState.getLastPressure(context) != null) {
-                        locationMetadata.putOpt("pressureHPa", RadarState.getLastPressure(context))
-                    }
-                }
+                putMotionAndPressureMetadata(locationMetadata, location, options)
             }
-
             if (locationMetadata.length() > 0) {
                 params.putOpt("locationMetadata", locationMetadata)
             }
@@ -583,33 +485,10 @@ internal class RadarApiClient(
         val headers = headers(publishableKey)
 
         if (anonymous) {
-            val usage = "track"
-            this.getConfig(usage)
+            this.getConfig("track")
         }
 
-        val batchingEnabled = (options.batchSize > 0 || options.batchInterval > 0)
-
-        // Batching short-circuit: when batching is enabled and this track
-        // call came from a source that can tolerate deferred delivery,
-        // buffer the params instead of making the network call. We return
-        // SUCCESS immediately; the buffered items will be flushed later,
-        // either when batchSize is reached or when the batch timer fires.
-        if (batchingEnabled &&
-            // Skip batching for user-initiated (MANUAL) and in-app (FOREGROUND)
-            // tracks, which need immediate network delivery and populated callbacks.
-            source != RadarLocationSource.MANUAL_LOCATION &&
-            source != RadarLocationSource.FOREGROUND_LOCATION
-        ) {
-            val batchParams = JSONObject(params.toString())
-
-            Radar.addToBatch(batchParams, options)
-
-            if (Radar.shouldFlushBatch(options)) {
-                logger.d("Flushing batch: size limit reached")
-                Radar.flushBatch()
-            }
-
-            RadarSettings.updateLastTrackedTime(context)
+        if (addToBatchIfAllowed(params, options, source)) {
             parentSpan?.batched()
             callback?.onComplete(RadarStatus.SUCCESS)
             return
@@ -623,7 +502,6 @@ internal class RadarApiClient(
                 replayParams = params,
                 callback = object : Radar.RadarTrackCallback {
                     override fun onComplete(status: RadarStatus, location: Location?, events: Array<RadarEvent>?, user: RadarUser?) {
-                        // pass through flush replay onComplete for track callback
                         callback?.onComplete(status)
                     }
                 },
@@ -645,10 +523,10 @@ internal class RadarApiClient(
             stream = false,
             logPayload = true,
             verified = verified,
-            verifiedHostOverride = verifiedHostOverride,
-            prepareRequest = if (verified) {
+            verifiedHostOverride = verifiedRequest?.verifiedHostOverride,
+            prepareRequest = if (verifiedRequest != null) {
                 {
-                    val prepared = preparedFraudPayload
+                    val prepared = verifiedRequest.preparedFraudPayload
                         ?: throw IllegalStateException("Failed to prepare fraud payload")
                     JSONObject(prepared.sealForRequest(path, params, headers))
                 }
@@ -663,45 +541,17 @@ internal class RadarApiClient(
             callback = object : RadarApiHelper.RadarApiCallback {
                 override fun onComplete(status: RadarStatus, res: JSONObject?, throwable: Throwable?) {
                     if (status != RadarStatus.SUCCESS || res == null) {
-                        if (location == null) {
-                            // An IP-only check has no location to replay or to generate offline events from.
-                            failTrack(callback, status)
-                            return
+                        // An IP-only check has no location to replay or to generate offline events from.
+                        if (location != null) {
+                            handleTrackFailure(location, params, options, source, stopped, verified)
                         }
-
-                        if (options.replay == RadarTrackingOptions.RadarTrackingOptionsReplay.ALL) {
-                            val replayParams = JSONObject(params.toString())
-                            if (verified) {
-                                // This envelope is bound to the original track attempt and expires quickly.
-                                // The replay endpoint does not decrypt it, so do not persist it.
-                                replayParams.remove("fraudPayload")
-                            }
-                            replayParams.putOpt("replayed", true)
-                            Radar.addReplay(replayParams)
-                        } else if (options.replay == RadarTrackingOptions.RadarTrackingOptionsReplay.STOPS && stopped && !(source == RadarLocationSource.FOREGROUND_LOCATION || source == RadarLocationSource.BACKGROUND_LOCATION)) {
-                            RadarState.setLastFailedStoppedLocation(context, location)
-                        }
-
-                        // Generate offline events (gated internally by offlineEventGenerationEnabled)
-                        Radar.offlineEventManager.handleTrackFailure(location)
-
-                        // Apply offline remote tracking options if useOfflineRTOUpdates is enabled
-                        if (RadarSettings.getSdkConfiguration(context).useOfflineRTOUpdates) {
-                            val offlineOptions = Radar.offlineEventManager.updateTrackingOptions(location)
-                            if (offlineOptions != null) {
-                                val offlineMeta = RadarMeta(offlineOptions, null)
-                                locationManager.updateTrackingFromMeta(offlineMeta)
-                            }
-                        }
-
                         failTrack(callback, status)
-
                         return
                     }
 
                     // An IP-only check sends no location, so it does not reset the stop to replay or
                     // the time of the last location sync.
-                    if (location != null) {
+                    if (!ipOnly) {
                         RadarState.setLastFailedStoppedLocation(context, null)
                     }
                     Radar.flushLogs()
@@ -709,13 +559,13 @@ internal class RadarApiClient(
                         applyTraceSamplingDecision(it, res.optJSONObject("meta")?.optJSONObject("featureSettings"), after = parentSpan)
                     }
                     Radar.flushTraces(after = parentSpan)
-                    if (location != null) {
+                    if (!ipOnly) {
                         RadarSettings.updateLastTrackedTime(context)
                     }
 
                     val config = RadarConfig.fromJson(res)
 
-                    // An IP-only request (no location) is always verified.
+                    // The location is null only on a verified (IP-only) request.
                     if (verified || location == null) {
                         handleVerifiedResponse(res, config, location, requestedLevel, callback)
                     } else {
@@ -724,6 +574,102 @@ internal class RadarApiClient(
                 }
             }
         )
+    }
+
+    private fun putTripAndNearbyGeofenceParameters(params: JSONObject, options: RadarTrackingOptions) {
+        RadarSettings.getTripOptions(context)?.let { tripOptions ->
+            val tripOptionsObj = JSONObject()
+            tripOptionsObj.putOpt("version", "2")
+            tripOptionsObj.putOpt("externalId", tripOptions.externalId)
+            tripOptionsObj.putOpt("metadata", tripOptions.metadata)
+            tripOptionsObj.putOpt("destinationGeofenceTag", tripOptions.destinationGeofenceTag)
+            tripOptionsObj.putOpt("destinationGeofenceExternalId", tripOptions.destinationGeofenceExternalId)
+            tripOptionsObj.putOpt("mode", Radar.stringForMode(tripOptions.mode))
+            params.putOpt("tripOptions", tripOptionsObj)
+        }
+        if (options.syncGeofences != RadarTrackingOptions.RadarTrackingOptionsSyncGeofences.NONE) {
+            params.putOpt("nearbyGeofences", true)
+            params.putOpt("nearbyGeofencesLimit", options.syncGeofencesLimit)
+        }
+    }
+
+    private fun putVerifiedParameters(params: JSONObject, request: RadarVerifiedTrackRequest) {
+        // The SDK always sends false. The server still reads this field.
+        params.putOpt("encrypted", false)
+        params.putOpt("expectedCountryCode", request.expectedCountryCode)
+        params.putOpt("expectedStateCode", request.expectedStateCode)
+        params.putOpt("expectedAddress", request.expectedAddress)
+        params.putOpt("reason", request.reason)
+        params.putOpt("transactionId", request.transactionId)
+        params.putOpt("revealRiskId", request.revealRiskId)
+        // The IP-only check that asked for this precise check (step-up).
+        params.putOpt(PREVIOUS_CHECK_ID, request.previousCheckId)
+    }
+
+    private fun putMotionAndPressureMetadata(locationMetadata: JSONObject, location: Location, options: RadarTrackingOptions) {
+        if (options.useMotion) {
+            locationMetadata.putOpt("motionActivityData", RadarState.getLastMotionActivity(context))
+            putMotionMetadata(locationMetadata, location)
+        }
+        if (options.usePressure) {
+            locationMetadata.putOpt("pressureHPa", RadarState.getLastPressure(context))
+        }
+    }
+
+    /**
+     * Adds the request to the track batch when batching is on and the source can wait. MANUAL and
+     * FOREGROUND tracks are never batched, because they need a response now. Returns true when the
+     * request was batched, so no request is sent now.
+     */
+    private fun addToBatchIfAllowed(params: JSONObject, options: RadarTrackingOptions, source: RadarLocationSource): Boolean {
+        val batchingEnabled = options.batchSize > 0 || options.batchInterval > 0
+        if (!batchingEnabled ||
+            source == RadarLocationSource.MANUAL_LOCATION ||
+            source == RadarLocationSource.FOREGROUND_LOCATION
+        ) {
+            return false
+        }
+
+        Radar.addToBatch(JSONObject(params.toString()), options)
+        if (Radar.shouldFlushBatch(options)) {
+            logger.d("Flushing batch: size limit reached")
+            Radar.flushBatch()
+        }
+        RadarSettings.updateLastTrackedTime(context)
+        return true
+    }
+
+    /** Saves a failed track for replay, and generates offline events and tracking options. */
+    private fun handleTrackFailure(
+        location: Location,
+        params: JSONObject,
+        options: RadarTrackingOptions,
+        source: RadarLocationSource,
+        stopped: Boolean,
+        verified: Boolean
+    ) {
+        if (options.replay == RadarTrackingOptions.RadarTrackingOptionsReplay.ALL) {
+            val replayParams = JSONObject(params.toString())
+            if (verified) {
+                // This envelope is bound to the original track attempt and expires quickly.
+                // The replay endpoint does not decrypt it, so do not persist it.
+                replayParams.remove("fraudPayload")
+            }
+            replayParams.putOpt("replayed", true)
+            Radar.addReplay(replayParams)
+        } else if (options.replay == RadarTrackingOptions.RadarTrackingOptionsReplay.STOPS && stopped && !(source == RadarLocationSource.FOREGROUND_LOCATION || source == RadarLocationSource.BACKGROUND_LOCATION)) {
+            RadarState.setLastFailedStoppedLocation(context, location)
+        }
+
+        // Gated internally by offlineEventGenerationEnabled.
+        Radar.offlineEventManager.handleTrackFailure(location)
+
+        if (RadarSettings.getSdkConfiguration(context).useOfflineRTOUpdates) {
+            val offlineOptions = Radar.offlineEventManager.updateTrackingOptions(location)
+            if (offlineOptions != null) {
+                locationManager.updateTrackingFromMeta(RadarMeta(offlineOptions, null))
+            }
+        }
     }
 
     /** Handles a successful verified track response for each response format. */
@@ -741,7 +687,7 @@ internal class RadarApiClient(
 
             RadarResponseFormat.JWS -> {
                 if (location == null) {
-                    handleIpJwsResponse(res, config, callback)
+                    handleIpOnlyJwsResponse(res, config, callback)
                 } else {
                     handleTrackResponse(res, config, location, callback)
                 }
@@ -791,7 +737,7 @@ internal class RadarApiClient(
      * A JWS response to an IP-only check: deliver the token and the events, but do not change
      * location, geofence, place, region, beacon, or trip state.
      */
-    private fun handleIpJwsResponse(
+    private fun handleIpOnlyJwsResponse(
         res: JSONObject,
         config: RadarConfig,
         callback: RadarTrackApiCallback?

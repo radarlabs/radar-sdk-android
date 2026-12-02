@@ -24,6 +24,8 @@ import java.net.NetworkInterface
 import java.util.Enumeration
 import org.json.JSONObject
 
+private const val TRACK_VERIFIED_USAGE = "trackVerified"
+
 internal class RadarVerificationManager(
     private val context: Context,
     private val logger: RadarLogger,
@@ -40,7 +42,6 @@ internal class RadarVerificationManager(
     private var runnable: Runnable? = null
     private var lastToken: RadarVerifiedLocationToken? = null
     private var lastTokenElapsedRealtime: Long = 0L
-    private var lastTokenBeacons: Boolean = false
     private var lastIPs: String? = null
     private var lastIpChangedDeliveredAtMs: Long = 0L
     private var expectedCountryCode: String? = null
@@ -69,309 +70,72 @@ internal class RadarVerificationManager(
         it.userId == RadarSettings.getUserId(context) && it.reason == reason && it.transactionId == transactionId
     }?.previousCheckId
 
-    fun trackVerified(
-        beacons: Boolean = false,
-        desiredAccuracy: RadarTrackingOptions.RadarTrackingOptionsDesiredAccuracy = RadarTrackingOptions.RadarTrackingOptionsDesiredAccuracy.MEDIUM,
-        reason: String? = null,
-        transactionId: String? = null,
-        verificationLevel: RadarVerificationLevel = RadarVerificationLevel.PRECISE,
+    // One trackVerified call: what the app asked for, its trace span, and the callback that ends the span.
+    private class TrackVerifiedCall(
+        val options: RadarTrackVerifiedOptions,
         // True only for the public trackVerified calls. startTrackingVerified and
         // getVerifiedLocationToken do not take part in step-up, so they do not read or change the link.
+        val linkStepUp: Boolean,
+        val trace: RadarTraceSpan,
+        val callback: Radar.RadarTrackVerifiedCallback
+    )
+
+    fun trackVerified(
+        options: RadarTrackVerifiedOptions = RadarTrackVerifiedOptions(),
         linkStepUp: Boolean = false,
         callback: Radar.RadarTrackVerifiedCallback? = null
     ) {
-        val verificationManager = this
-        val lastTokenBeacons = beacons
-
-        val usage = "trackVerified"
-
         val trace = RadarTraceSpan.start("radar.track_verified") {
-            verifiedRequestedLevel(verificationLevel)
+            requestedVerificationLevel(options.verificationLevel)
             // An IP-level call can run an IP-only check, where these have no effect. Its span gets them only
             // when a precise check runs.
-            if (verificationLevel == RadarVerificationLevel.PRECISE) {
-                desiredAccuracy(desiredAccuracy)
-                beacons(beacons)
+            if (options.verificationLevel == RadarVerificationLevel.PRECISE) {
+                desiredAccuracy(options.desiredAccuracy)
+                beacons(options.beacons)
             }
             verifiedFailover(false)
             trackContext(context)
         }
-        val tracedCallback = trace.endingWith(callback)
+        val call = TrackVerifiedCall(options, linkStepUp, trace, trace.endingWith(callback))
 
-        // Handles the precise and the IP-only track response. Only a precise token is cached, so
-        // getVerifiedLocationToken and startTrackingVerified keep returning precise tokens.
-        // [onSuccess] runs before the callback, only when the status is SUCCESS.
-        fun trackApiCallback(
-            cacheToken: Boolean,
-            onSuccess: (RadarVerifiedLocationToken?) -> Unit
-        ) = object : RadarApiClient.RadarTrackApiCallback {
-            override fun onComplete(
-                status: Radar.RadarStatus,
-                res: JSONObject?,
-                events: Array<RadarEvent>?,
-                user: RadarUser?,
-                nearbyGeofences: Array<RadarGeofence>?,
-                config: RadarConfig?,
-                token: RadarVerifiedLocationToken?
-            ) {
-                if (status == Radar.RadarStatus.SUCCESS) {
-                    revealRiskManager.clearRevealRiskId()
+        getVerifiedConfig(trace) { status, config, verifiedHost ->
+            when {
+                status != RadarStatus.SUCCESS || config == null -> complete(call, status)
 
-                    Radar.locationManager.updateTrackingFromMeta(
-                        config?.meta
-                    )
+                options.verificationLevel == RadarVerificationLevel.IP && !canGetLocationWithoutPrompt() ->
+                    runIpOnlyCheck(call, config, verifiedHost)
 
-                    onSuccess(token)
-                }
-                if (cacheToken && token != null) {
-                    verificationManager.lastToken = token
-                    verificationManager.lastTokenElapsedRealtime = SystemClock.elapsedRealtime()
-                    verificationManager.lastTokenBeacons = lastTokenBeacons
-                }
-                Radar.handler.post {
-                    if (status != Radar.RadarStatus.SUCCESS) {
-                        Radar.sendError(status)
-                    }
-
-                    tracedCallback.onComplete(status, token)
-                }
+                else -> runPreciseCheck(call, config, verifiedHost)
             }
         }
+    }
 
-        val continueWithConfig = { status: Radar.RadarStatus, config: RadarConfig?, chosenVerifiedHost: String? ->
-            if (status != Radar.RadarStatus.SUCCESS || config == null) {
-                Radar.handler.post {
-                    if (status != Radar.RadarStatus.SUCCESS) {
-                        Radar.sendError(status)
-                    }
-
-                    tracedCallback.onComplete(status)
-                }
-            } else if (verificationLevel == RadarVerificationLevel.IP && !canGetLocationWithoutPrompt()) {
-                // An IP-only check: no location request, no permission prompt, and no beacons.
-                // Each IP-only check starts a new step-up attempt.
-                if (linkStepUp) {
-                    stepUpLink = null
-                }
-                trace.verifiedLevel(RadarVerificationLevel.IP)
-                RadarSDKFraud.prepareFraudPayload(context, logger, null, config.googlePlayProjectNumber, parentSpan = trace) { status, preparedPayload ->
-                    if (status != RadarStatus.SUCCESS || preparedPayload == null) {
-                        tracedCallback.onComplete(
-                            if (status == RadarStatus.SUCCESS) RadarStatus.ERROR_BAD_REQUEST else status
-                        )
-                        return@prepareFraudPayload
-                    }
-
-                    // Save the link for the user that sends the request. The app can change the user
-                    // while the request is in flight.
-                    val requestUserId = RadarSettings.getUserId(context)
-                    Radar.apiClient.trackIp(
-                        stopped = RadarState.getStopped(verificationManager.context),
-                        foreground = RadarActivityLifecycleCallbacks.foreground,
-                        encrypted = false,
-                        expectedCountryCode = verificationManager.expectedCountryCode,
-                        expectedStateCode = verificationManager.expectedStateCode,
-                        expectedAddress = verificationManager.expectedAddress,
-                        reason = reason ?: "manual",
-                        transactionId = transactionId,
-                        revealRiskId = revealRiskManager.getRevealRiskId(),
-                        preparedFraudPayload = preparedPayload,
-                        callback = trackApiCallback(cacheToken = false) { token ->
-                            if (linkStepUp && token != null && token._id.isNotEmpty() &&
-                                token.requiredVerificationLevel == RadarVerificationLevel.PRECISE
-                            ) {
-                                stepUpLink = StepUpLink(token._id, requestUserId, reason, transactionId)
-                            }
-                        },
-                        verifiedHostOverride = chosenVerifiedHost,
-                        parentSpan = trace
-                    )
-                }
-            } else {
-                trace.verifiedLevel(RadarVerificationLevel.PRECISE)
-                if (verificationLevel == RadarVerificationLevel.IP) {
-                    trace.desiredAccuracy(desiredAccuracy).beacons(beacons)
-                }
-                val googlePlayProjectNumber = config.googlePlayProjectNumber
-
-                Radar.locationManager.getLocation(
-                    desiredAccuracy,
-                    Radar.RadarLocationSource.FOREGROUND_LOCATION,
-                    object :
-                        Radar.RadarLocationCallback {
-                        override fun onComplete(
-                            status: Radar.RadarStatus,
-                            location: Location?,
-                            stopped: Boolean
-                        ) {
-                            if (status != Radar.RadarStatus.SUCCESS || location == null) {
-                                Radar.handler.post {
-                                    if (status != Radar.RadarStatus.SUCCESS) {
-                                        Radar.sendError(status)
-                                    }
-
-                                    tracedCallback.onComplete(status)
-                                }
-
-                                return
-                            }
-
-                            RadarSDKFraud.prepareFraudPayload(context, logger, location, googlePlayProjectNumber, parentSpan = trace) { status, preparedPayload ->
-                                if (status != RadarStatus.SUCCESS || preparedPayload == null) {
-                                    tracedCallback.onComplete(
-                                        if (status == RadarStatus.SUCCESS) RadarStatus.ERROR_BAD_REQUEST else status
-                                    )
-                                    return@prepareFraudPayload
-                                }
-
-                                val callTrackApi = { beacons: Array<RadarBeacon>? ->
-                                    Radar.apiClient.track(
-                                        location,
-                                        RadarState.getStopped(verificationManager.context),
-                                        RadarActivityLifecycleCallbacks.foreground,
-                                        Radar.RadarLocationSource.FOREGROUND_LOCATION,
-                                        false,
-                                        beacons,
-                                        true,
-                                        false,
-                                        verificationManager.expectedCountryCode,
-                                        verificationManager.expectedStateCode,
-                                        verificationManager.expectedAddress,
-                                        reason ?: "manual",
-                                        transactionId,
-                                        revealRiskManager.getRevealRiskId(),
-                                        preparedPayload,
-                                        // A successful precise check ends the step-up attempt, also when the
-                                        // link did not match (the app started a new attempt).
-                                        callback = trackApiCallback(cacheToken = true) {
-                                            if (linkStepUp) {
-                                                stepUpLink = null
-                                            }
-                                        },
-                                        verifiedHostOverride = chosenVerifiedHost,
-                                        parentSpan = trace,
-                                        previousCheckId = if (linkStepUp) matchingPreviousCheckId(reason, transactionId) else null
-                                    )
-                                }
-
-                                @RequiresApi(Build.VERSION_CODES.O)
-                                fun rangeBeaconsAndTrack() {
-                                    RadarNearbyBeaconSearch.search(
-                                        location,
-                                        object : RadarApiClient.RadarSearchBeaconsApiCallback {
-                                            override fun onComplete(
-                                                status: Radar.RadarStatus,
-                                                res: JSONObject?,
-                                                beacons: Array<RadarBeacon>?,
-                                                uuids: Array<String>?,
-                                                uids: Array<String>?
-                                            ) {
-                                                // Continuous ranging couldn't serve this request, so
-                                                // it ranges this search's beacons from now on rather
-                                                // than searching again itself.
-                                                val continuousResult = RadarContinuousBeaconManager.SearchResult.fromResponse(status, beacons, uuids, uids)
-                                                Radar.handler.post {
-                                                    Radar.continuousBeaconManager.onSearched(location, continuousResult)
-                                                }
-
-                                                // Ranges only. Background beacon monitoring isn't started here, so
-                                                // trackVerified() doesn't cause later unverified BEACON_ENTER tracks.
-                                                if (!uuids.isNullOrEmpty() || !uids.isNullOrEmpty()) {
-                                                    Radar.oneShotBeaconManager.rangeBeaconUUIDs(
-                                                        uuids,
-                                                        uids,
-                                                        false,
-                                                        object : Radar.RadarBeaconCallback {
-                                                            override fun onComplete(
-                                                                status: Radar.RadarStatus,
-                                                                beacons: Array<RadarBeacon>?
-                                                            ) {
-                                                                if (status != Radar.RadarStatus.SUCCESS || beacons == null) {
-                                                                    callTrackApi(null)
-
-                                                                    return
-                                                                }
-
-                                                                callTrackApi(beacons)
-                                                            }
-                                                        }.traced(trace, "uuids")
-                                                    )
-                                                } else if (beacons != null) {
-                                                    Radar.oneShotBeaconManager.rangeBeacons(
-                                                        beacons,
-                                                        false,
-                                                        object : Radar.RadarBeaconCallback {
-                                                            override fun onComplete(
-                                                                status: Radar.RadarStatus,
-                                                                beacons: Array<RadarBeacon>?
-                                                            ) {
-                                                                if (status != Radar.RadarStatus.SUCCESS || beacons == null) {
-                                                                    callTrackApi(null)
-
-                                                                    return
-                                                                }
-
-                                                                callTrackApi(beacons)
-                                                            }
-                                                        }.traced(trace, "beacons")
-                                                    )
-                                                } else {
-                                                    callTrackApi(arrayOf())
-                                                }
-                                            }
-                                        },
-                                        trace
-                                    )
-                                }
-
-                                if (beacons && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                    Radar.handler.post {
-                                        val continuousBeacons = Radar.continuousBeaconManager.beacons(location)
-                                        if (continuousBeacons != null) {
-                                            logger.d("Using continuously ranged beacons | beacons.size = ${continuousBeacons.size}")
-
-                                            trace.beaconSource("continuous")
-                                            callTrackApi(continuousBeacons)
-                                        } else {
-                                            trace.beaconSource("search")
-                                            rangeBeaconsAndTrack()
-                                        }
-                                    }
-                                } else {
-                                    // Beacons were requested, but ranging needs Android 8.0 (API 26) or later.
-                                    if (beacons) {
-                                        trace.beaconSource("skipped")
-                                    }
-                                    callTrackApi(null)
-                                }
-                            }
-                        }
-                    }.traced(trace, context)
-                )
-            }
-        }
-
+    /**
+     * Gets the verified config. When the primary verified host returns no config, it tries the secondary host once.
+     * [then] gets the host that returned the config, or null for the primary host.
+     */
+    private fun getVerifiedConfig(trace: RadarTraceSpan, then: (RadarStatus, RadarConfig?, String?) -> Unit) {
         Radar.apiClient.getConfig(
-            usage = usage,
+            usage = TRACK_VERIFIED_USAGE,
             verified = true,
             callback = object : RadarApiClient.RadarGetConfigApiCallback {
-                override fun onComplete(status: Radar.RadarStatus, config: RadarConfig?) {
-                    config?.let {
-                        continueWithConfig(status, config, null)
+                override fun onComplete(status: RadarStatus, config: RadarConfig?) {
+                    if (config != null) {
+                        then(status, config, null)
                         return
                     }
 
                     val secondary = RadarSettings.getDefaultVerifiedHostSecondary()
-                    logger.d("trackVerified: primary verified host returned non-Radar response, retrying on secondary=$secondary")
+                    logger.d("trackVerified: no config from the primary verified host, retrying on secondary=$secondary")
 
                     trace.verifiedFailover(true)
                     Radar.apiClient.getConfig(
-                        usage = usage,
+                        usage = TRACK_VERIFIED_USAGE,
                         verified = true,
                         verifiedHostOverride = secondary,
                         callback = object : RadarApiClient.RadarGetConfigApiCallback {
-                            override fun onComplete(status: Radar.RadarStatus, config: RadarConfig?) {
-                                continueWithConfig(status, config, secondary)
+                            override fun onComplete(status: RadarStatus, config: RadarConfig?) {
+                                then(status, config, secondary)
                             }
                         },
                         parentSpan = trace
@@ -382,54 +146,265 @@ internal class RadarVerificationManager(
         )
     }
 
-    private fun callTrackVerified(reason: String?) {
-        val verificationManager = this
+    // An IP-only check: no location request, no permission prompt, and no beacons.
+    private fun runIpOnlyCheck(call: TrackVerifiedCall, config: RadarConfig, verifiedHost: String?) {
+        // Each IP-only check starts a new step-up attempt.
+        if (call.linkStepUp) {
+            stepUpLink = null
+        }
+        call.trace.verificationLevel(RadarVerificationLevel.IP)
 
-        if (!verificationManager.started) {
+        prepareFraudPayload(call, null, config) { preparedPayload ->
+            // Save the link for the user that sends the request. The app can change the user
+            // while the request is in flight.
+            val requestUserId = RadarSettings.getUserId(context)
+            Radar.apiClient.trackIpOnly(
+                stopped = RadarState.getStopped(context),
+                foreground = RadarActivityLifecycleCallbacks.foreground,
+                verifiedRequest = verifiedTrackRequest(call, preparedPayload, verifiedHost),
+                callback = verifiedTrackCallback(call, cacheToken = false) { token ->
+                    if (call.linkStepUp && token != null && token._id.isNotEmpty() &&
+                        token.requiredVerificationLevel == RadarVerificationLevel.PRECISE
+                    ) {
+                        stepUpLink = StepUpLink(token._id, requestUserId, call.options.reason, call.options.transactionId)
+                    }
+                },
+                parentSpan = call.trace
+            )
+        }
+    }
+
+    private fun runPreciseCheck(call: TrackVerifiedCall, config: RadarConfig, verifiedHost: String?) {
+        call.trace.verificationLevel(RadarVerificationLevel.PRECISE)
+        if (call.options.verificationLevel == RadarVerificationLevel.IP) {
+            call.trace.desiredAccuracy(call.options.desiredAccuracy).beacons(call.options.beacons)
+        }
+
+        Radar.locationManager.getLocation(
+            call.options.desiredAccuracy,
+            Radar.RadarLocationSource.FOREGROUND_LOCATION,
+            object : Radar.RadarLocationCallback {
+                override fun onComplete(status: RadarStatus, location: Location?, stopped: Boolean) {
+                    if (status != RadarStatus.SUCCESS || location == null) {
+                        complete(call, status)
+                        return
+                    }
+
+                    prepareFraudPayload(call, location, config) { preparedPayload ->
+                        collectBeacons(call, location) { beacons ->
+                            sendPreciseTrack(call, location, beacons, preparedPayload, verifiedHost)
+                        }
+                    }
+                }
+            }.traced(call.trace, context)
+        )
+    }
+
+    /**
+     * Prepares the fraud payload, then calls [then] with it. When preparation fails, it calls the app's callback
+     * at once, on the fraud SDK's callback thread, and does not call sendError.
+     */
+    private fun prepareFraudPayload(
+        call: TrackVerifiedCall,
+        location: Location?,
+        config: RadarConfig,
+        then: (RadarPreparedFraudPayload) -> Unit
+    ) {
+        RadarSDKFraud.prepareFraudPayload(context, logger, location, config.googlePlayProjectNumber, parentSpan = call.trace) { prepareStatus, preparedPayload ->
+            val status = RadarSDKFraud.preparationStatus(prepareStatus, preparedPayload)
+            if (status != RadarStatus.SUCCESS || preparedPayload == null) {
+                call.callback.onComplete(status)
+            } else {
+                then(preparedPayload)
+            }
+        }
+    }
+
+    /**
+     * Gets the beacons for a precise check, then calls [then]. It uses the continuously ranged beacons when there
+     * are some. Otherwise it searches for nearby beacons and ranges them. [then] gets null when beacons were not
+     * requested or ranging failed.
+     */
+    private fun collectBeacons(call: TrackVerifiedCall, location: Location, then: (Array<RadarBeacon>?) -> Unit) {
+        val requestedBeacons = call.options.beacons
+        if (requestedBeacons && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Radar.handler.post {
+                val continuousBeacons = Radar.continuousBeaconManager.beacons(location)
+                if (continuousBeacons != null) {
+                    logger.d("Using continuously ranged beacons | beacons.size = ${continuousBeacons.size}")
+
+                    call.trace.beaconSource("continuous")
+                    then(continuousBeacons)
+                } else {
+                    call.trace.beaconSource("search")
+                    searchAndRangeBeacons(call.trace, location, then)
+                }
+            }
+        } else {
+            // Beacons were requested, but ranging needs Android 8.0 (API 26) or later.
+            if (requestedBeacons) {
+                call.trace.beaconSource("skipped")
+            }
+            then(null)
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun searchAndRangeBeacons(trace: RadarTraceSpan, location: Location, then: (Array<RadarBeacon>?) -> Unit) {
+        RadarNearbyBeaconSearch.search(
+            location,
+            object : RadarApiClient.RadarSearchBeaconsApiCallback {
+                override fun onComplete(
+                    status: RadarStatus,
+                    res: JSONObject?,
+                    beacons: Array<RadarBeacon>?,
+                    uuids: Array<String>?,
+                    uids: Array<String>?
+                ) {
+                    // Continuous ranging couldn't serve this request, so it ranges this search's beacons from now on
+                    // rather than searching again itself.
+                    val continuousResult = RadarContinuousBeaconManager.SearchResult.fromResponse(status, beacons, uuids, uids)
+                    Radar.handler.post {
+                        Radar.continuousBeaconManager.onSearched(location, continuousResult)
+                    }
+
+                    // Ranges only. Background beacon monitoring isn't started here, so trackVerified() doesn't cause
+                    // later unverified BEACON_ENTER tracks.
+                    rangeSearchedBeacons(uuids, uids, beacons, background = false, startMonitoring = false, trace = trace, then = then)
+                }
+            },
+            trace
+        )
+    }
+
+    private fun sendPreciseTrack(
+        call: TrackVerifiedCall,
+        location: Location,
+        beacons: Array<RadarBeacon>?,
+        preparedPayload: RadarPreparedFraudPayload,
+        verifiedHost: String?
+    ) {
+        val previousCheckId = if (call.linkStepUp) {
+            matchingPreviousCheckId(call.options.reason, call.options.transactionId)
+        } else {
+            null
+        }
+        Radar.apiClient.track(
+            location = location,
+            stopped = RadarState.getStopped(context),
+            foreground = RadarActivityLifecycleCallbacks.foreground,
+            source = Radar.RadarLocationSource.FOREGROUND_LOCATION,
+            replayed = false,
+            beacons = beacons,
+            verifiedRequest = verifiedTrackRequest(call, preparedPayload, verifiedHost, previousCheckId),
+            // A successful precise check ends the step-up attempt, also when the link did not match (the app
+            // started a new attempt).
+            callback = verifiedTrackCallback(call, cacheToken = true) {
+                if (call.linkStepUp) {
+                    stepUpLink = null
+                }
+            },
+            parentSpan = call.trace
+        )
+    }
+
+    private fun verifiedTrackRequest(
+        call: TrackVerifiedCall,
+        preparedPayload: RadarPreparedFraudPayload,
+        verifiedHost: String?,
+        previousCheckId: String? = null
+    ) = RadarVerifiedTrackRequest(
+        preparedFraudPayload = preparedPayload,
+        expectedCountryCode = expectedCountryCode,
+        expectedStateCode = expectedStateCode,
+        expectedAddress = expectedAddress,
+        reason = call.options.reason ?: "manual",
+        transactionId = call.options.transactionId,
+        revealRiskId = revealRiskManager.getRevealRiskId(),
+        verifiedHostOverride = verifiedHost,
+        previousCheckId = previousCheckId
+    )
+
+    /**
+     * Handles the precise and the IP-only track response. Only a precise token is cached, so
+     * getVerifiedLocationToken and startTrackingVerified keep returning precise tokens.
+     * [onSuccess] runs before the callback, only when the status is SUCCESS.
+     */
+    private fun verifiedTrackCallback(
+        call: TrackVerifiedCall,
+        cacheToken: Boolean,
+        onSuccess: (RadarVerifiedLocationToken?) -> Unit
+    ) = object : RadarApiClient.RadarTrackApiCallback {
+        override fun onComplete(
+            status: RadarStatus,
+            res: JSONObject?,
+            events: Array<RadarEvent>?,
+            user: RadarUser?,
+            nearbyGeofences: Array<RadarGeofence>?,
+            config: RadarConfig?,
+            token: RadarVerifiedLocationToken?
+        ) {
+            if (status == RadarStatus.SUCCESS) {
+                revealRiskManager.clearRevealRiskId()
+                Radar.locationManager.updateTrackingFromMeta(config?.meta)
+                onSuccess(token)
+            }
+            if (cacheToken && token != null) {
+                lastToken = token
+                lastTokenElapsedRealtime = SystemClock.elapsedRealtime()
+            }
+            complete(call, status, token)
+        }
+    }
+
+    // Calls the app's callback on the main thread. A failed status also goes to the receivers as an error.
+    private fun complete(call: TrackVerifiedCall, status: RadarStatus, token: RadarVerifiedLocationToken? = null) {
+        Radar.handler.post {
+            if (status != RadarStatus.SUCCESS) {
+                Radar.sendError(status)
+            }
+            call.callback.onComplete(status, token)
+        }
+    }
+
+    private fun callTrackVerified(reason: String?) {
+        if (!started) {
             return
         }
 
-        verificationManager.trackVerified(
-            this.startedBeacons,
-            RadarTrackingOptions.RadarTrackingOptionsDesiredAccuracy.HIGH,
-            reason,
-            null,
+        trackVerified(
+            RadarTrackVerifiedOptions(
+                beacons = startedBeacons,
+                desiredAccuracy = RadarTrackingOptions.RadarTrackingOptionsDesiredAccuracy.HIGH,
+                reason = reason
+            ),
             callback = object : Radar.RadarTrackVerifiedCallback {
-                override fun onComplete(
-                    status: Radar.RadarStatus,
-                    token: RadarVerifiedLocationToken?
-                ) {
-                    verificationManager.scheduleNextIntervalWithLastToken()
+                override fun onComplete(status: RadarStatus, token: RadarVerifiedLocationToken?) {
+                    scheduleNextIntervalWithLastToken()
                 }
             }
         )
     }
 
     fun scheduleNextIntervalWithLastToken() {
-        val verificationManager = this
-
-        var minInterval: Int = verificationManager.startedInterval
+        var minInterval: Int = startedInterval
 
         this.lastToken?.takeIf { it.format != RadarResponseFormat.ID }?.let {
             val lastTokenElapsed = (SystemClock.elapsedRealtime() - this.lastTokenElapsedRealtime).toInt() / 1000
 
             // if expiresIn is shorter than interval, override interval
             // re-request early to maximize the likelihood that a cached token is available
-            minInterval = minOf(it.expiresIn - lastTokenElapsed, verificationManager.startedInterval)
+            minInterval = minOf(it.expiresIn - lastTokenElapsed, startedInterval)
 
-            verificationManager.logger.d("Calculated next interval | minInterval = $minInterval; expiresIn = ${it.expiresIn}; lastTokenElapsed = $lastTokenElapsed; startedInterval = ${verificationManager.startedInterval}")
+            logger.d("Calculated next interval | minInterval = $minInterval; expiresIn = ${it.expiresIn}; lastTokenElapsed = $lastTokenElapsed; startedInterval = $startedInterval")
         }
 
-        var interval = minInterval - 10
-
-        // min interval is 10 seconds
-        if (interval < 10) {
-            interval = 10
-        }
+        // Request the next token 10 seconds early, and no sooner than 10 seconds from now.
+        val interval = (minInterval - 10).coerceAtLeast(10)
 
         if (runnable == null) {
             runnable = Runnable {
-                verificationManager.logger.d("Token request interval fired")
+                logger.d("Token request interval fired")
 
                 callTrackVerified("interval")
             }
@@ -438,24 +413,22 @@ internal class RadarVerificationManager(
         runnable?.let {
             handler.removeCallbacks(it)
 
-            if (!verificationManager.started) {
+            if (!started) {
                 return
             }
 
-            verificationManager.logger.d("Requesting token again in $interval seconds")
+            logger.d("Requesting token again in $interval seconds")
 
             handler.postDelayed(it, interval * 1000L)
         }
     }
 
     fun startTrackingVerified(interval: Int, beacons: Boolean) {
-        val verificationManager = this
+        stopTrackingVerified()
 
-        verificationManager.stopTrackingVerified()
-
-        verificationManager.started = true
-        verificationManager.startedInterval = interval
-        verificationManager.startedBeacons = beacons
+        started = true
+        startedInterval = interval
+        startedBeacons = beacons
 
         updateMonitoringState()
 
@@ -498,8 +471,6 @@ internal class RadarVerificationManager(
     }
 
     private fun startMonitoringIpChanges() {
-        val verificationManager = this
-
         if (networkCallback != null) {
             return
         }
@@ -513,34 +484,34 @@ internal class RadarVerificationManager(
             .build()
 
         val handleNetworkChange = {
-            val ips = verificationManager.getIPs()
+            val ips = getIPs()
             var changed = false
             val ipsValid = ips != "error"
 
-            if (verificationManager.lastIPs == null) {
-                verificationManager.logger.d("First time getting IPs")
+            if (lastIPs == null) {
+                logger.d("First time getting IPs")
                 changed = false
             } else if (!ipsValid) {
-                verificationManager.logger.d("Error getting IPs")
+                logger.d("Error getting IPs")
                 changed = true
-            } else if (ips != verificationManager.lastIPs) {
-                verificationManager.logger.d("IPs changed | ips = $ips; lastIPs = ${verificationManager.lastIPs}")
+            } else if (ips != lastIPs) {
+                logger.d("IPs changed | ips = $ips; lastIPs = $lastIPs")
                 changed = true
             } else {
-                verificationManager.logger.d("IPs unchanged")
+                logger.d("IPs unchanged")
             }
-            verificationManager.lastIPs = ips
+            lastIPs = ips
 
             if (changed && ipsValid) {
-                val debounceMs = RadarSettings.getIpChangeDebounceIntervalMs(verificationManager.context)
+                val debounceMs = RadarSettings.getIpChangeDebounceIntervalMs(context)
                 val now = SystemClock.elapsedRealtime()
-                if (now - verificationManager.lastIpChangedDeliveredAtMs >= debounceMs) {
-                    verificationManager.lastIpChangedDeliveredAtMs = now
+                if (now - lastIpChangedDeliveredAtMs >= debounceMs) {
+                    lastIpChangedDeliveredAtMs = now
                     Radar.sendIpChanged()
                 }
             }
 
-            if (changed && verificationManager.started) {
+            if (changed && started) {
                 callTrackVerified("ip_change")
             }
         }
@@ -548,13 +519,13 @@ internal class RadarVerificationManager(
         networkCallback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 super.onAvailable(network)
-                verificationManager.logger.d("Network connected")
+                logger.d("Network connected")
                 handleNetworkChange()
             }
 
             override fun onLost(network: Network) {
                 super.onLost(network)
-                verificationManager.logger.d("Network lost")
+                logger.d("Network lost")
                 handleNetworkChange()
             }
         }
@@ -584,7 +555,7 @@ internal class RadarVerificationManager(
             return
         }
 
-        this.trackVerified(beacons, desiredAccuracy, "last_token_invalid", null, callback = callback)
+        trackVerified(RadarTrackVerifiedOptions(beacons, desiredAccuracy, reason = "last_token_invalid"), callback = callback)
     }
 
     fun clearVerifiedLocationToken() {

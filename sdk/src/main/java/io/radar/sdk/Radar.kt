@@ -27,7 +27,6 @@ import io.radar.sdk.model.RadarSdkConfiguration
 import io.radar.sdk.model.RadarTrip
 import io.radar.sdk.model.RadarTripLeg
 import io.radar.sdk.model.RadarUser
-import io.radar.sdk.model.RadarVerificationLevel
 import io.radar.sdk.model.RadarVerifiedLocationToken
 import io.radar.sdk.util.RadarLogBuffer
 import io.radar.sdk.util.RadarReplayBuffer
@@ -1224,6 +1223,26 @@ object Radar {
         )
     }
 
+    // trackOnce asks for HIGH accuracy on an emulator.
+    private fun defaultTrackOnceAccuracy() = if (RadarUtils.isEmulator()) {
+        RadarTrackingOptions.RadarTrackingOptionsDesiredAccuracy.HIGH
+    } else {
+        RadarTrackingOptions.RadarTrackingOptionsDesiredAccuracy.MEDIUM
+    }
+
+    private fun requireVerificationManager(): RadarVerificationManager {
+        if (!this::verificationManager.isInitialized) {
+            this.verificationManager = RadarVerificationManager(this.context, this.logger, this.revealRiskManager)
+        }
+        return this.verificationManager
+    }
+
+    private fun ((RadarStatus, RadarVerifiedLocationToken?) -> Unit).asTrackVerifiedCallback() = object : RadarTrackVerifiedCallback {
+        override fun onComplete(status: RadarStatus, token: RadarVerifiedLocationToken?) {
+            this@asTrackVerifiedCallback(status, token)
+        }
+    }
+
     /**
      * Tracks the user's location once in the foreground.
      *
@@ -1233,11 +1252,7 @@ object Radar {
      */
     @JvmStatic
     fun trackOnce(callback: RadarTrackCallback? = null) {
-        var desiredAccuracy = RadarTrackingOptions.RadarTrackingOptionsDesiredAccuracy.MEDIUM
-        if (RadarUtils.isEmulator()) {
-            desiredAccuracy = RadarTrackingOptions.RadarTrackingOptionsDesiredAccuracy.HIGH
-        }
-        trackOnce(desiredAccuracy, false, callback)
+        trackOnce(defaultTrackOnceAccuracy(), false, callback)
     }
 
     /**
@@ -1248,11 +1263,7 @@ object Radar {
      * @param[block] A block callback.
      */
     fun trackOnce(block: (status: RadarStatus, location: Location?, events: Array<RadarEvent>?, user: RadarUser?) -> Unit) {
-        var desiredAccuracy = RadarTrackingOptions.RadarTrackingOptionsDesiredAccuracy.MEDIUM
-        if (RadarUtils.isEmulator()) {
-            desiredAccuracy = RadarTrackingOptions.RadarTrackingOptionsDesiredAccuracy.HIGH
-        }
-        trackOnce(desiredAccuracy, false, block)
+        trackOnce(defaultTrackOnceAccuracy(), false, block)
     }
 
     /**
@@ -1331,46 +1342,7 @@ object Radar {
                             RadarNearbyBeaconSearch.LIMIT,
                             object : RadarApiClient.RadarSearchBeaconsApiCallback {
                                 override fun onComplete(status: RadarStatus, res: JSONObject?, beacons: Array<RadarBeacon>?, uuids: Array<String>?, uids: Array<String>?) {
-                                    if (!uuids.isNullOrEmpty() || !uids.isNullOrEmpty()) {
-                                        beaconMonitoringManager.startMonitoringBeaconUUIDs(uuids, uids)
-
-                                        oneShotBeaconManager.rangeBeaconUUIDs(
-                                            uuids,
-                                            uids,
-                                            false,
-                                            object : RadarBeaconCallback {
-                                                override fun onComplete(status: RadarStatus, beacons: Array<RadarBeacon>?) {
-                                                    if (status != RadarStatus.SUCCESS || beacons == null) {
-                                                        callTrackApi(null)
-
-                                                        return
-                                                    }
-
-                                                    callTrackApi(beacons)
-                                                }
-                                            }.traced(trace, "uuids")
-                                        )
-                                    } else if (beacons != null) {
-                                        beaconMonitoringManager.startMonitoringBeacons(beacons)
-
-                                        oneShotBeaconManager.rangeBeacons(
-                                            beacons,
-                                            false,
-                                            object : RadarBeaconCallback {
-                                                override fun onComplete(status: RadarStatus, beacons: Array<RadarBeacon>?) {
-                                                    if (status != RadarStatus.SUCCESS || beacons == null) {
-                                                        callTrackApi(null)
-
-                                                        return
-                                                    }
-
-                                                    callTrackApi(beacons)
-                                                }
-                                            }.traced(trace, "beacons")
-                                        )
-                                    } else {
-                                        callTrackApi(arrayOf())
-                                    }
+                                    rangeSearchedBeacons(uuids, uids, beacons, background = false, startMonitoring = true, trace = trace, then = callTrackApi)
                                 }
                             },
                             false,
@@ -1567,37 +1539,7 @@ object Radar {
         transactionId: String? = null,
         callback: RadarTrackVerifiedCallback? = null
     ) {
-        trackVerifiedWithLevel(beacons, desiredAccuracy, reason, transactionId, RadarVerificationLevel.PRECISE, callback)
-    }
-
-    private fun trackVerifiedWithLevel(
-        beacons: Boolean,
-        desiredAccuracy: RadarTrackingOptions.RadarTrackingOptionsDesiredAccuracy,
-        reason: String?,
-        transactionId: String?,
-        verificationLevel: RadarVerificationLevel,
-        callback: RadarTrackVerifiedCallback?
-    ) {
-        if (!initialized) {
-            callback?.onComplete(RadarStatus.ERROR_PUBLISHABLE_KEY)
-
-            return
-        }
-        this.logger.i("trackVerified()", RadarLogType.SDK_CALL)
-
-        if (!this::verificationManager.isInitialized) {
-            this.verificationManager = RadarVerificationManager(this.context, this.logger, this.revealRiskManager)
-        }
-
-        this.verificationManager.trackVerified(
-            beacons = beacons,
-            desiredAccuracy = desiredAccuracy,
-            reason = reason,
-            transactionId = transactionId,
-            verificationLevel = verificationLevel,
-            linkStepUp = true,
-            callback = callback
-        )
+        trackVerified(RadarTrackVerifiedOptions(beacons, desiredAccuracy, reason, transactionId), callback)
     }
 
     /**
@@ -1626,11 +1568,7 @@ object Radar {
             desiredAccuracy,
             reason,
             transactionId,
-            object : RadarTrackVerifiedCallback {
-                override fun onComplete(status: RadarStatus, token: RadarVerifiedLocationToken?) {
-                    block(status, token)
-                }
-            }
+            block.asTrackVerifiedCallback()
         )
     }
 
@@ -1649,14 +1587,15 @@ object Radar {
         options: RadarTrackVerifiedOptions,
         callback: RadarTrackVerifiedCallback? = null
     ) {
-        trackVerifiedWithLevel(
-            options.beacons,
-            options.desiredAccuracy,
-            options.reason,
-            options.transactionId,
-            options.verificationLevel,
-            callback
-        )
+        if (!initialized) {
+            callback?.onComplete(RadarStatus.ERROR_PUBLISHABLE_KEY)
+
+            return
+        }
+        this.logger.i("trackVerified()", RadarLogType.SDK_CALL)
+
+        // Only the public trackVerified calls take part in step-up.
+        requireVerificationManager().trackVerified(options, linkStepUp = true, callback = callback)
     }
 
     /**
@@ -1676,11 +1615,7 @@ object Radar {
     ) {
         trackVerified(
             options,
-            object : RadarTrackVerifiedCallback {
-                override fun onComplete(status: RadarStatus, token: RadarVerifiedLocationToken?) {
-                    block(status, token)
-                }
-            }
+            block.asTrackVerifiedCallback()
         )
     }
 
@@ -1701,11 +1636,7 @@ object Radar {
         }
         this.logger.i("startTrackingVerified()", RadarLogType.SDK_CALL)
 
-        if (!this::verificationManager.isInitialized) {
-            this.verificationManager = RadarVerificationManager(this.context, this.logger, this.revealRiskManager)
-        }
-
-        this.verificationManager.startTrackingVerified(interval, beacons)
+        requireVerificationManager().startTrackingVerified(interval, beacons)
     }
 
     /**
@@ -1777,11 +1708,7 @@ object Radar {
         }
         this.logger.i("stopTrackingVerified()", RadarLogType.SDK_CALL)
 
-        if (!this::verificationManager.isInitialized) {
-            this.verificationManager = RadarVerificationManager(this.context, this.logger, this.revealRiskManager)
-        }
-
-        this.verificationManager.stopTrackingVerified()
+        requireVerificationManager().stopTrackingVerified()
     }
 
     /**
@@ -1797,11 +1724,7 @@ object Radar {
             return false
         }
 
-        if (!this::verificationManager.isInitialized) {
-            this.verificationManager = RadarVerificationManager(this.context, this.logger, this.revealRiskManager)
-        }
-
-        return this.verificationManager.started
+        return requireVerificationManager().started
     }
 
     /**
@@ -1915,11 +1838,7 @@ object Radar {
         }
         this.logger.i("getVerifiedLocationToken()", RadarLogType.SDK_CALL)
 
-        if (!this::verificationManager.isInitialized) {
-            this.verificationManager = RadarVerificationManager(this.context, this.logger, this.revealRiskManager)
-        }
-
-        this.verificationManager.getVerifiedLocationToken(beacons, desiredAccuracy, callback)
+        requireVerificationManager().getVerifiedLocationToken(beacons, desiredAccuracy, callback)
     }
 
     /**
@@ -1958,11 +1877,7 @@ object Radar {
         }
         this.logger.i("clearVerifiedLocationToken()", RadarLogType.SDK_CALL)
 
-        if (!this::verificationManager.isInitialized) {
-            this.verificationManager = RadarVerificationManager(this.context, this.logger, this.revealRiskManager)
-        }
-
-        this.verificationManager.clearVerifiedLocationToken()
+        requireVerificationManager().clearVerifiedLocationToken()
     }
 
     /**
@@ -1993,11 +1908,7 @@ object Radar {
         }
         this.logger.i("setExpectedJurisdiction()", RadarLogType.SDK_CALL)
 
-        if (!this::verificationManager.isInitialized) {
-            this.verificationManager = RadarVerificationManager(this.context, this.logger, this.revealRiskManager)
-        }
-
-        this.verificationManager.setExpectedJurisdiction(countryCode, stateCode)
+        requireVerificationManager().setExpectedJurisdiction(countryCode, stateCode)
     }
 
     /**
@@ -2012,11 +1923,7 @@ object Radar {
         }
         this.logger.i("setExpectedAddress", RadarLogType.SDK_CALL)
 
-        if (!this::verificationManager.isInitialized) {
-            this.verificationManager = RadarVerificationManager(this.context, this.logger, this.revealRiskManager)
-        }
-
-        this.verificationManager.setExpectedAddress(address)
+        requireVerificationManager().setExpectedAddress(address)
     }
 
     /**

@@ -168,9 +168,10 @@ class RadarVerifiedHostOverrideTest {
             source = Radar.RadarLocationSource.FOREGROUND_LOCATION,
             replayed = false,
             beacons = null,
-            verified = true,
-            preparedFraudPayload = RadarPreparedFraudPayload(StubFraudHandle()),
-            verifiedHostOverride = secondary
+            verifiedRequest = RadarVerifiedTrackRequest(
+                preparedFraudPayload = RadarPreparedFraudPayload(StubFraudHandle()),
+                verifiedHostOverride = secondary
+            )
         )
 
         assertTrue(apiHelperMock.lastCapturedVerified)
@@ -187,8 +188,7 @@ class RadarVerifiedHostOverrideTest {
             source = Radar.RadarLocationSource.FOREGROUND_LOCATION,
             replayed = false,
             beacons = null,
-            verified = true,
-            preparedFraudPayload = RadarPreparedFraudPayload(StubFraudHandle())
+            verifiedRequest = RadarVerifiedTrackRequest(RadarPreparedFraudPayload(StubFraudHandle()))
         )
 
         assertTrue(apiHelperMock.lastCapturedVerified)
@@ -205,9 +205,7 @@ class RadarVerifiedHostOverrideTest {
             foreground = true,
             source = Radar.RadarLocationSource.FOREGROUND_LOCATION,
             replayed = false,
-            beacons = null,
-            verified = false,
-            verifiedHostOverride = secondary
+            beacons = null
         )
 
         assertFalse(apiHelperMock.lastCapturedVerified)

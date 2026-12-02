@@ -12,12 +12,12 @@ internal fun RadarTraceSpan.verifiedFailover(failover: Boolean) = apply {
 }
 
 /** The verification level the app asked for. With `ip`, the SDK runs a precise check when it can get a location. */
-internal fun RadarTraceSpan.verifiedRequestedLevel(level: RadarVerificationLevel) = apply {
+internal fun RadarTraceSpan.requestedVerificationLevel(level: RadarVerificationLevel) = apply {
     setAttribute("radar.verified.requested_level", level.value)
 }
 
 /** The check that ran: `ip` (no location) or `precise`. Not set when trackVerified() fails before it decides. */
-internal fun RadarTraceSpan.verifiedLevel(level: RadarVerificationLevel) = apply {
+internal fun RadarTraceSpan.verificationLevel(level: RadarVerificationLevel) = apply {
     setAttribute("radar.verified.level", level.value)
 }
 
@@ -34,6 +34,6 @@ internal fun RadarTraceSpan.endingWith(callback: Radar.RadarTrackVerifiedCallbac
  * `ERROR_BAD_REQUEST`, as trackVerified() treats it.
  */
 internal fun RadarTraceSpan.endingWith(callback: (RadarStatus, RadarPreparedFraudPayload?) -> Unit): (RadarStatus, RadarPreparedFraudPayload?) -> Unit = { status, payload ->
-    end(if (status == RadarStatus.SUCCESS && payload == null) RadarStatus.ERROR_BAD_REQUEST else status)
+    end(RadarSDKFraud.preparationStatus(status, payload))
     callback(status, payload)
 }

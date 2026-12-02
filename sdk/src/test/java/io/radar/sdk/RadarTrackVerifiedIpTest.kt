@@ -384,11 +384,10 @@ class RadarTrackVerifiedIpTest {
 
         val payload = RadarPreparedFraudPayload(handle)
         if (location == null) {
-            Radar.apiClient.trackIp(
+            Radar.apiClient.trackIpOnly(
                 stopped = false,
                 foreground = true,
-                reason = "ip reason",
-                preparedFraudPayload = payload,
+                verifiedRequest = RadarVerifiedTrackRequest(payload, reason = "ip reason"),
                 callback = callback
             )
         } else {
@@ -399,9 +398,7 @@ class RadarTrackVerifiedIpTest {
                 source = Radar.RadarLocationSource.FOREGROUND_LOCATION,
                 replayed = false,
                 beacons = null,
-                verified = true,
-                reason = "ip reason",
-                preparedFraudPayload = payload,
+                verifiedRequest = RadarVerifiedTrackRequest(payload, reason = "ip reason"),
                 callback = callback
             )
         }
