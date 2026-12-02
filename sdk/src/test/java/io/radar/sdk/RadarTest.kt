@@ -4933,6 +4933,8 @@ class RadarTest {
         val root = spans.getValue("radar.track_verified")
         assertEquals(false, traceAttribute(root, "radar.verified.failover")?.get("boolValue"))
         assertEquals(false, traceAttribute(root, "radar.beacons")?.get("boolValue"))
+        assertEquals("precise", traceAttribute(root, "radar.verified.requested_level")?.get("stringValue"))
+        assertEquals("precise", traceAttribute(root, "radar.verified.level")?.get("stringValue"))
         spans.values.filter { it.has("parentSpanId") }.forEach { assertEquals(root.getString("spanId"), it.getString("parentSpanId")) }
         assertEquals(
             "00-${root.getString("traceId")}-${spans.getValue("POST /v1/track").getString("spanId")}-01",
@@ -4943,6 +4945,46 @@ class RadarTest {
             assertFalse(it.toString().contains("app reason"))
             assertFalse(it.toString().contains("transaction-123"))
         }
+    }
+
+    @Test
+    fun test_Radar_trackVerified_ipLevel_withoutPermission_tracesAnIpOnlyCheck() {
+        Radar.traceManager!!.overrideSampledForTesting(true)
+        mockTrackVerifiedSuccess()
+        permissionsHelperMock.mockFineLocationPermissionGranted = false
+        apiHelperMock.addMockResponse("v1/track", trackResponseWithToken())
+
+        val (status, _) = trackVerifiedAndWait(
+            RadarTrackVerifiedOptions(beacons = true, verificationLevel = RadarVerificationLevel.IP)
+        )
+
+        assertEquals(Radar.RadarStatus.SUCCESS, status)
+        val spans = uploadedTrace("radar.track_verified")
+        assertFalse(spans.containsKey("radar.location.get"))
+        val root = spans.getValue("radar.track_verified")
+        assertEquals("ip", traceAttribute(root, "radar.verified.requested_level")?.get("stringValue"))
+        assertEquals("ip", traceAttribute(root, "radar.verified.level")?.get("stringValue"))
+        // desiredAccuracy and beacons have no effect on an IP-only check.
+        assertNull(traceAttribute(root, "radar.location.desired_accuracy"))
+        assertNull(traceAttribute(root, "radar.beacons"))
+    }
+
+    @Test
+    fun test_Radar_trackVerified_ipLevel_withPermission_tracesAPreciseCheck() {
+        Radar.traceManager!!.overrideSampledForTesting(true)
+        mockTrackVerifiedSuccess()
+        apiHelperMock.addMockResponse("v1/track", trackResponseWithToken())
+
+        val (status, _) = trackVerifiedAndWait(
+            RadarTrackVerifiedOptions(verificationLevel = RadarVerificationLevel.IP)
+        )
+
+        assertEquals(Radar.RadarStatus.SUCCESS, status)
+        val root = uploadedTrace("radar.track_verified").getValue("radar.track_verified")
+        assertEquals("ip", traceAttribute(root, "radar.verified.requested_level")?.get("stringValue"))
+        assertEquals("precise", traceAttribute(root, "radar.verified.level")?.get("stringValue"))
+        assertEquals("medium", traceAttribute(root, "radar.location.desired_accuracy")?.get("stringValue"))
+        assertEquals(false, traceAttribute(root, "radar.beacons")?.get("boolValue"))
     }
 
     @Test

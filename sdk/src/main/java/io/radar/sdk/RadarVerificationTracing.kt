@@ -1,6 +1,7 @@
 package io.radar.sdk
 
 import io.radar.sdk.Radar.RadarStatus
+import io.radar.sdk.model.RadarVerificationLevel
 import io.radar.sdk.model.RadarVerifiedLocationToken
 
 // Verification instrumentation: `radar.verified.*` attributes, the trackVerified() callback wrapper, and the
@@ -8,6 +9,16 @@ import io.radar.sdk.model.RadarVerifiedLocationToken
 
 internal fun RadarTraceSpan.verifiedFailover(failover: Boolean) = apply {
     setAttribute("radar.verified.failover", failover)
+}
+
+/** The verification level the app asked for. With `ip`, the SDK runs a precise check when it can get a location. */
+internal fun RadarTraceSpan.verifiedRequestedLevel(level: RadarVerificationLevel) = apply {
+    setAttribute("radar.verified.requested_level", level.value)
+}
+
+/** The check that ran: `ip` (no location) or `precise`. Not set when trackVerified() fails before it decides. */
+internal fun RadarTraceSpan.verifiedLevel(level: RadarVerificationLevel) = apply {
+    setAttribute("radar.verified.level", level.value)
 }
 
 internal fun RadarTraceSpan.endingWith(callback: Radar.RadarTrackVerifiedCallback?): Radar.RadarTrackVerifiedCallback = object : Radar.RadarTrackVerifiedCallback {

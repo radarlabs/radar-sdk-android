@@ -86,8 +86,13 @@ internal class RadarVerificationManager(
         val usage = "trackVerified"
 
         val trace = RadarTraceSpan.start("radar.track_verified") {
-            desiredAccuracy(desiredAccuracy)
-            beacons(beacons)
+            verifiedRequestedLevel(verificationLevel)
+            // An IP-level call can run an IP-only check, where these have no effect. Its span gets them only
+            // when a precise check runs.
+            if (verificationLevel == RadarVerificationLevel.PRECISE) {
+                desiredAccuracy(desiredAccuracy)
+                beacons(beacons)
+            }
             verifiedFailover(false)
             trackContext(context)
         }
@@ -148,6 +153,7 @@ internal class RadarVerificationManager(
                 if (linkStepUp) {
                     stepUpLink = null
                 }
+                trace.verifiedLevel(RadarVerificationLevel.IP)
                 RadarSDKFraud.prepareFraudPayload(context, logger, null, config.googlePlayProjectNumber, parentSpan = trace) { status, preparedPayload ->
                     if (status != RadarStatus.SUCCESS || preparedPayload == null) {
                         tracedCallback.onComplete(
@@ -182,6 +188,10 @@ internal class RadarVerificationManager(
                     )
                 }
             } else {
+                trace.verifiedLevel(RadarVerificationLevel.PRECISE)
+                if (verificationLevel == RadarVerificationLevel.IP) {
+                    trace.desiredAccuracy(desiredAccuracy).beacons(beacons)
+                }
                 val googlePlayProjectNumber = config.googlePlayProjectNumber
 
                 Radar.locationManager.getLocation(
