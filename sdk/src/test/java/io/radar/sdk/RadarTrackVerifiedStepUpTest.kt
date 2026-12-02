@@ -1,7 +1,6 @@
 package io.radar.sdk
 
 import android.content.Context
-import android.location.Location
 import android.os.Build
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -10,6 +9,9 @@ import io.radar.sdk.helpers.RadarMockLocationProvider
 import io.radar.sdk.helpers.RadarPermissionsHelperMock
 import io.radar.sdk.helpers.RadarSDKFraudMock
 import io.radar.sdk.helpers.RadarTestUtils
+import io.radar.sdk.helpers.lastSealedBody
+import io.radar.sdk.helpers.testLocation
+import io.radar.sdk.helpers.trackResponseWithToken
 import io.radar.sdk.model.RadarVerificationLevel
 import io.radar.sdk.model.RadarVerifiedLocationToken
 import java.util.concurrent.CountDownLatch
@@ -52,12 +54,7 @@ class RadarTrackVerifiedStepUpTest {
         permissions.mockCoarseLocationPermissionGranted = false
         withoutPermission()
 
-        locationClient.mockLocation = Location("RadarSDK").apply {
-            latitude = 40.78382
-            longitude = -73.97536
-            accuracy = 65f
-            time = System.currentTimeMillis()
-        }
+        locationClient.mockLocation = testLocation()
         apiHelper.mockStatus = Radar.RadarStatus.SUCCESS
         val config = RadarTestUtils.jsonObjectFromResource("/get_config_response.json")
         apiHelper.queueMockResponses("v1/config", List(20) { config })
@@ -96,7 +93,7 @@ class RadarTrackVerifiedStepUpTest {
 
     @Test
     fun ipResponseWithoutStepUpDoesNotLink() {
-        ipCheck(response("ip-check-1"))
+        ipCheck(trackResponseWithToken("ip-check-1", passed = false))
 
         withPermission()
         assertFalse(preciseCheck().has("previousCheckId"))
@@ -112,7 +109,7 @@ class RadarTrackVerifiedStepUpTest {
     @Test
     fun secondIpCheckWithoutStepUpResetsTheLink() {
         ipCheck(stepUp("ip-check-1"))
-        ipCheck(response("ip-check-2"))
+        ipCheck(trackResponseWithToken("ip-check-2", passed = false))
 
         withPermission()
         assertFalse(preciseCheck().has("previousCheckId"))
@@ -171,11 +168,11 @@ class RadarTrackVerifiedStepUpTest {
         ipCheck(stepUp("ip-check-1"))
 
         withPermission()
-        apiHelper.queueMockResponses("v1/track", listOf(response("precise-1")))
+        apiHelper.queueMockResponses("v1/track", listOf(trackResponseWithToken("precise-1", passed = false)))
         val latch = CountDownLatch(1)
         Radar.getVerifiedLocationToken { _, _ -> latch.countDown() }
         await(latch)
-        assertFalse(lastBody().has("previousCheckId"))
+        assertFalse(fraudMock.lastSealedBody().has("previousCheckId"))
 
         assertEquals("ip-check-1", preciseCheck().optString("previousCheckId"))
     }
@@ -206,15 +203,7 @@ class RadarTrackVerifiedStepUpTest {
         permissions.mockFineLocationPermissionGranted = false
     }
 
-    /** A JWS track response with a token and the given check `_id`. */
-    private fun response(id: String): JSONObject = RadarTestUtils.jsonObjectFromResource("/track.json")!!
-        .put("_id", id)
-        .put("token", "verified-token")
-        .put("expiresAt", "2030-01-01T00:00:00.000Z")
-        .put("expiresIn", 90)
-        .put("passed", false)
-
-    private fun stepUp(id: String): JSONObject = response(id).put("requiredVerificationLevel", "precise")
+    private fun stepUp(id: String): JSONObject = trackResponseWithToken(id, passed = false).put("requiredVerificationLevel", "precise")
 
     private fun options(
         level: RadarVerificationLevel,
@@ -228,7 +217,7 @@ class RadarTrackVerifiedStepUpTest {
         val (status, token) = trackVerified(options(RadarVerificationLevel.IP))
         assertEquals(Radar.RadarStatus.SUCCESS, status)
         assertEquals(RadarVerificationLevel.IP, token?.verificationLevel)
-        return lastBody().also {
+        return fraudMock.lastSealedBody().also {
             assertFalse(it.has("latitude"))
             assertEquals("ip", it.getString("verificationLevel"))
         }
@@ -241,10 +230,10 @@ class RadarTrackVerifiedStepUpTest {
         reason: String = "trade",
         transactionId: String = "action-1"
     ): JSONObject {
-        apiHelper.queueMockResponses("v1/track", listOf(response("precise-check")))
+        apiHelper.queueMockResponses("v1/track", listOf(trackResponseWithToken("precise-check", passed = false)))
         val (status, _) = trackVerified(options(level, reason, transactionId))
         assertEquals(Radar.RadarStatus.SUCCESS, status)
-        return lastBody()
+        return fraudMock.lastSealedBody()
     }
 
     private fun trackVerified(
@@ -262,9 +251,6 @@ class RadarTrackVerifiedStepUpTest {
 
     private fun await(latch: CountDownLatch) {
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks()
-        assertTrue(latch.await(5, TimeUnit.SECONDS))
+        assertTrue(latch.await(RadarTest.LATCH_TIMEOUT, TimeUnit.SECONDS))
     }
-
-    /** The plaintext body of the last verified track request, as the fraud SDK sealed it. */
-    private fun lastBody(): JSONObject = JSONObject(fraudMock.lastHandle!!.sealOptions.single()["body"] as String)
 }
