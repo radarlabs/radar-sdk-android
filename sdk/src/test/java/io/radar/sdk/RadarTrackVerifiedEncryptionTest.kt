@@ -67,8 +67,7 @@ class RadarTrackVerifiedEncryptionTest {
             source = Radar.RadarLocationSource.FOREGROUND_LOCATION,
             replayed = false,
             beacons = null,
-            verified = true,
-            preparedFraudPayload = RadarPreparedFraudPayload(handle)
+            verifiedRequest = RadarVerifiedTrackRequest(RadarPreparedFraudPayload(handle))
         )
 
         assertEquals("POST", apiHelperMock.lastCapturedMethod)
@@ -114,8 +113,7 @@ class RadarTrackVerifiedEncryptionTest {
                 source = Radar.RadarLocationSource.FOREGROUND_LOCATION,
                 replayed = false,
                 beacons = null,
-                verified = true,
-                preparedFraudPayload = handle?.let { RadarPreparedFraudPayload(it) },
+                verifiedRequest = RadarVerifiedTrackRequest(handle?.let { RadarPreparedFraudPayload(it) }),
                 callback = object : RadarApiClient.RadarTrackApiCallback {
                     override fun onComplete(
                         status: Radar.RadarStatus,
@@ -146,9 +144,7 @@ class RadarTrackVerifiedEncryptionTest {
             foreground = true,
             source = Radar.RadarLocationSource.FOREGROUND_LOCATION,
             replayed = false,
-            beacons = null,
-            verified = false,
-            preparedFraudPayload = RadarPreparedFraudPayload(handle)
+            beacons = null
         )
 
         assertTrue(handle.sealOptions.isEmpty())
@@ -209,8 +205,7 @@ class RadarTrackVerifiedEncryptionTest {
                     source = Radar.RadarLocationSource.FOREGROUND_LOCATION,
                     replayed = false,
                     beacons = null,
-                    verified = true,
-                    preparedFraudPayload = RadarPreparedFraudPayload(handle)
+                    verifiedRequest = RadarVerifiedTrackRequest(RadarPreparedFraudPayload(handle))
                 )
 
                 assertEquals(!localFailure, Radar.hasReplays())
@@ -259,8 +254,7 @@ class RadarTrackVerifiedEncryptionTest {
                 source = Radar.RadarLocationSource.FOREGROUND_LOCATION,
                 replayed = false,
                 beacons = null,
-                verified = true,
-                preparedFraudPayload = RadarPreparedFraudPayload(RecordingFraudHandle())
+                verifiedRequest = RadarVerifiedTrackRequest(RadarPreparedFraudPayload(RecordingFraudHandle()))
             )
 
             assertEquals("v1/track", apiHelperMock.lastCapturedPath)

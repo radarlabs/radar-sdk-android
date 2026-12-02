@@ -890,52 +890,7 @@ internal class RadarLocationManager(
                             uuids: Array<String>?,
                             uids: Array<String>?
                         ) {
-                            if (!uuids.isNullOrEmpty() || !uids.isNullOrEmpty()) {
-                                Radar.beaconMonitoringManager.startMonitoringBeaconUUIDs(uuids, uids)
-
-                                Radar.oneShotBeaconManager.rangeBeaconUUIDs(
-                                    uuids,
-                                    uids,
-                                    true,
-                                    object : Radar.RadarBeaconCallback {
-                                        override fun onComplete(
-                                            status: RadarStatus,
-                                            beacons: Array<RadarBeacon>?
-                                        ) {
-                                            if (status != RadarStatus.SUCCESS || beacons == null) {
-                                                callTrackApi(null)
-
-                                                return
-                                            }
-
-                                            callTrackApi(beacons)
-                                        }
-                                    }.traced(trace, "uuids")
-                                )
-                            } else if (beacons != null) {
-                                Radar.beaconMonitoringManager.startMonitoringBeacons(beacons)
-
-                                Radar.oneShotBeaconManager.rangeBeacons(
-                                    beacons,
-                                    true,
-                                    object : Radar.RadarBeaconCallback {
-                                        override fun onComplete(
-                                            status: RadarStatus,
-                                            beacons: Array<RadarBeacon>?
-                                        ) {
-                                            if (status != RadarStatus.SUCCESS || beacons == null) {
-                                                callTrackApi(null)
-
-                                                return
-                                            }
-
-                                            callTrackApi(beacons)
-                                        }
-                                    }.traced(trace, "beacons")
-                                )
-                            } else {
-                                callTrackApi(arrayOf())
-                            }
+                            rangeSearchedBeacons(uuids, uids, beacons, background = true, startMonitoring = true, trace = trace, then = callTrackApi)
                         }
                     },
                     cache,

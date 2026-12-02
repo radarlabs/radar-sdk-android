@@ -13,6 +13,9 @@ internal class RadarSDKFraudMock : RadarSDKFraud() {
 
     internal var mockPayload: String = """{"encv":1}"""
 
+    // When true, the preparation calls back with mockStatus and no payload, as a failed preparation does.
+    internal var mockPayloadMissing = false
+
     internal var lastHandle: StubFraudHandle? = null
 
     internal var prepareCount = 0
@@ -39,6 +42,6 @@ internal class RadarSDKFraudMock : RadarSDKFraud() {
         lastLocation = location
         val handle = StubFraudHandle(mockPayload)
         lastHandle = handle
-        callback(mockStatus, RadarPreparedFraudPayload(handle))
+        callback(mockStatus, if (mockPayloadMissing) null else RadarPreparedFraudPayload(handle))
     }
 }
