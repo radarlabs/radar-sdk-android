@@ -1,6 +1,6 @@
 # Migration guides
 
-## 5.x to 5.x
+## 5.0.x to 5.1.0
 
 ### Public API changes
 
