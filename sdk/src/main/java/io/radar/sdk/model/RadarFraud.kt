@@ -9,7 +9,7 @@ import org.json.JSONObject
  *
  * @see [](https://radar.com/documentation/fraud)
  */
-data class RadarFraud(
+data class RadarFraud @JvmOverloads constructor(
     /**
      * A boolean indicating whether the user passed fraud detection checks. May be `false` if Fraud is not enabled.
      */
@@ -62,6 +62,11 @@ data class RadarFraud(
      * A boolean indicating whether the user has been manually blocked. May be `false` if Fraud is not enabled.
      */
     val blocked: Boolean,
+
+    /**
+     * The result of bot detection, or `null` if bot detection did not run.
+     */
+    val bot: RadarFraudBot? = null
 ) {
     companion object {
         private const val PASSED = "passed"
@@ -74,36 +79,35 @@ data class RadarFraud(
         private const val SHARING = "sharing"
         private const val INACCURATE = "inaccurate"
         private const val BLOCKED = "blocked"
+        private const val BOT = "bot"
 
         @JvmStatic
-        fun fromJson(json: JSONObject?): RadarFraud {
-            return RadarFraud(
-                passed = json?.optBoolean(PASSED, false) ?: false,
-                bypassed = json?.optBoolean(BYPASSED, false) ?: false,
-                verified = json?.optBoolean(VERIFIED, false) ?: false,
-                proxy = json?.optBoolean(PROXY, false) ?: false,
-                mocked = json?.optBoolean(MOCKED, false) ?: false,
-                compromised = json?.optBoolean(COMPROMISED, false) ?: false,
-                jumped = json?.optBoolean(JUMPED, false) ?: false,
-                sharing = json?.optBoolean(SHARING, false) ?: false,
-                inaccurate = json?.optBoolean(INACCURATE, false) ?: false,
-                blocked = json?.optBoolean(BLOCKED, false) ?: false,
-            )
-        }
+        fun fromJson(json: JSONObject?): RadarFraud = RadarFraud(
+            passed = json?.optBoolean(PASSED, false) ?: false,
+            bypassed = json?.optBoolean(BYPASSED, false) ?: false,
+            verified = json?.optBoolean(VERIFIED, false) ?: false,
+            proxy = json?.optBoolean(PROXY, false) ?: false,
+            mocked = json?.optBoolean(MOCKED, false) ?: false,
+            compromised = json?.optBoolean(COMPROMISED, false) ?: false,
+            jumped = json?.optBoolean(JUMPED, false) ?: false,
+            sharing = json?.optBoolean(SHARING, false) ?: false,
+            inaccurate = json?.optBoolean(INACCURATE, false) ?: false,
+            blocked = json?.optBoolean(BLOCKED, false) ?: false,
+            bot = RadarFraudBot.fromJson(json?.optJSONObject(BOT))
+        )
     }
 
-    fun toJson(): JSONObject {
-        return JSONObject().apply {
-            putOpt(PASSED, passed)
-            putOpt(BYPASSED, bypassed)
-            putOpt(VERIFIED, verified)
-            putOpt(PROXY, proxy)
-            putOpt(MOCKED, mocked)
-            putOpt(COMPROMISED, compromised)
-            putOpt(JUMPED, jumped)
-            putOpt(SHARING, sharing)
-            putOpt(INACCURATE, inaccurate)
-            putOpt(BLOCKED, blocked)
-        }
+    fun toJson(): JSONObject = JSONObject().apply {
+        putOpt(PASSED, passed)
+        putOpt(BYPASSED, bypassed)
+        putOpt(VERIFIED, verified)
+        putOpt(PROXY, proxy)
+        putOpt(MOCKED, mocked)
+        putOpt(COMPROMISED, compromised)
+        putOpt(JUMPED, jumped)
+        putOpt(SHARING, sharing)
+        putOpt(INACCURATE, inaccurate)
+        putOpt(BLOCKED, blocked)
+        putOpt(BOT, bot?.toJson())
     }
 }
