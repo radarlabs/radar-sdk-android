@@ -526,9 +526,7 @@ internal class RadarApiClient(
             verifiedHostOverride = verifiedRequest?.verifiedHostOverride,
             prepareRequest = if (verifiedRequest != null) {
                 {
-                    val prepared = verifiedRequest.preparedFraudPayload
-                        ?: throw IllegalStateException("Failed to prepare fraud payload")
-                    JSONObject(prepared.sealForRequest(path, params, headers))
+                    JSONObject(verifiedRequest.preparedFraudPayload.sealForRequest(path, params, headers))
                 }
             } else {
                 null

@@ -93,7 +93,6 @@ class RadarTrackVerifiedEncryptionTest {
     @Test
     fun trackVerifiedDoesNotSendWhenPreparationFails() {
         val results = listOf(
-            null,
             emptyMap(),
             mapOf("error" to "Failed to encrypt request body"),
             mapOf("payload" to "not JSON"),
@@ -103,7 +102,7 @@ class RadarTrackVerifiedEncryptionTest {
         )
         results.forEach { result ->
             apiHelperMock.clearCapturedParams()
-            val handle = result?.let { RecordingFraudHandle(it) }
+            val handle = RecordingFraudHandle(result)
             var callbackStatus: Radar.RadarStatus? = null
 
             Radar.apiClient.track(
@@ -113,7 +112,7 @@ class RadarTrackVerifiedEncryptionTest {
                 source = Radar.RadarLocationSource.FOREGROUND_LOCATION,
                 replayed = false,
                 beacons = null,
-                verifiedRequest = RadarVerifiedTrackRequest(handle?.let { RadarPreparedFraudPayload(it) }),
+                verifiedRequest = RadarVerifiedTrackRequest(RadarPreparedFraudPayload(handle)),
                 callback = object : RadarApiClient.RadarTrackApiCallback {
                     override fun onComplete(
                         status: Radar.RadarStatus,
@@ -129,7 +128,7 @@ class RadarTrackVerifiedEncryptionTest {
                 }
             )
 
-            assertEquals(if (result == null) 0 else 1, handle?.sealOptions?.size ?: 0)
+            assertEquals(1, handle.sealOptions.size)
             assertEquals(Radar.RadarStatus.ERROR_BAD_REQUEST, callbackStatus)
             assertNull(apiHelperMock.lastCapturedPath)
         }

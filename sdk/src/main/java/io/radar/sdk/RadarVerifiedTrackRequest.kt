@@ -4,7 +4,7 @@ package io.radar.sdk
  * The fields that only a verified track request sends. A track request without one is not verified.
  */
 internal data class RadarVerifiedTrackRequest(
-    val preparedFraudPayload: RadarPreparedFraudPayload?,
+    val preparedFraudPayload: RadarPreparedFraudPayload,
     val expectedCountryCode: String? = null,
     val expectedStateCode: String? = null,
     val expectedAddress: String? = null,
