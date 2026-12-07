@@ -27,6 +27,7 @@ import io.radar.sdk.model.RadarSdkConfiguration
 import io.radar.sdk.model.RadarTrip
 import io.radar.sdk.model.RadarTripLeg
 import io.radar.sdk.model.RadarUser
+import io.radar.sdk.model.RadarVerificationLevel
 import io.radar.sdk.model.RadarVerifiedLocationToken
 import io.radar.sdk.util.RadarLogBuffer
 import io.radar.sdk.util.RadarReplayBuffer
@@ -1539,7 +1540,16 @@ object Radar {
         transactionId: String? = null,
         callback: RadarTrackVerifiedCallback? = null
     ) {
-        trackVerified(RadarTrackVerifiedOptions(beacons, desiredAccuracy, reason, transactionId), callback)
+        trackVerified(
+            RadarTrackVerifiedOptions(
+                beacons = beacons,
+                desiredAccuracy = desiredAccuracy,
+                reason = reason,
+                transactionId = transactionId,
+                verificationLevel = RadarVerificationLevel.PRECISE
+            ),
+            callback
+        )
     }
 
     /**
