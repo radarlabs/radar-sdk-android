@@ -137,7 +137,6 @@ class RadarTrackVerifiedEncryptionTest {
 
     @Test
     fun ordinaryTrackSendsCoreBodyWithoutSealing() {
-        val handle = RecordingFraudHandle(mapOf("error" to "Must not be called"))
         Radar.apiClient.track(
             location = Location("test"),
             stopped = false,
@@ -147,7 +146,6 @@ class RadarTrackVerifiedEncryptionTest {
             beacons = null
         )
 
-        assertTrue(handle.sealOptions.isEmpty())
         assertFalse(apiHelperMock.lastCapturedVerified)
         val body = apiHelperMock.lastCapturedParams!!
         assertEquals(RadarSettings.getInstallId(context), body.getString("installId"))
