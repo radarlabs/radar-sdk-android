@@ -462,7 +462,7 @@ internal class RadarApiClient(
 
             // An IP-only check has no location, so it sends no motion or pressure data either.
             if (location != null) {
-                putMotionAndPressureMetadata(locationMetadata, location, options)
+                putMotionAndPressureMetadata(params, locationMetadata, location, options)
             }
             if (locationMetadata.length() > 0) {
                 params.putOpt("locationMetadata", locationMetadata)
@@ -606,10 +606,17 @@ internal class RadarApiClient(
         params.putOpt(PREVIOUS_CHECK_ID, request.previousCheckId)
     }
 
-    private fun putMotionAndPressureMetadata(locationMetadata: JSONObject, location: Location, options: RadarTrackingOptions) {
+    private fun putMotionAndPressureMetadata(
+        params: JSONObject,
+        locationMetadata: JSONObject,
+        location: Location,
+        options: RadarTrackingOptions
+    ) {
         if (options.useMotion) {
             locationMetadata.putOpt("motionActivityData", RadarState.getLastMotionActivity(context))
             putMotionMetadata(locationMetadata, location)
+            // With motion on, the request always has locationMetadata, also when it is empty.
+            params.putOpt("locationMetadata", locationMetadata)
         }
         if (options.usePressure) {
             locationMetadata.putOpt("pressureHPa", RadarState.getLastPressure(context))
