@@ -19,6 +19,10 @@ internal class RadarSDKFraudMock : RadarSDKFraud() {
 
     internal var lastLocation: Location? = null
 
+    internal val warmUpProjectNumbers = mutableListOf<Long?>()
+
+    internal var onWarmUp: (() -> Unit)? = null
+
     class StubFraudHandle(private val payload: String) {
         val sealOptions = mutableListOf<Map<String, Any?>>()
 
@@ -40,5 +44,10 @@ internal class RadarSDKFraudMock : RadarSDKFraud() {
         val handle = StubFraudHandle(mockPayload)
         lastHandle = handle
         callback(mockStatus, RadarPreparedFraudPayload(handle))
+    }
+
+    override fun warmUpIntegrity(context: Context, googlePlayProjectNumber: Long?) {
+        warmUpProjectNumbers.add(googlePlayProjectNumber)
+        onWarmUp?.invoke()
     }
 }

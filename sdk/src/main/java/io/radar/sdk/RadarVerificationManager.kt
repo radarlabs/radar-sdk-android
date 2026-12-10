@@ -194,6 +194,10 @@ internal class RadarVerificationManager(
                 }
                 val googlePlayProjectNumber = config.googlePlayProjectNumber
 
+                // The Play Integrity warm-up doesn't need the location, so it runs while the
+                // location request does.
+                RadarSDKFraud.warmUpIntegrity(context, googlePlayProjectNumber)
+
                 Radar.locationManager.getLocation(
                     desiredAccuracy,
                     Radar.RadarLocationSource.FOREGROUND_LOCATION,
