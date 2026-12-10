@@ -146,6 +146,23 @@ class RadarTrackVerifiedIpTest {
     }
 
     @Test
+    fun preciseRequestWithMotionSendsLocationMetadataWhenItIsEmpty() {
+        RadarSettings.removeRemoteTrackingOptions(context)
+        RadarSettings.setTrackingOptions(
+            context,
+            Radar.getTrackingOptions().copy(useMotion = true, usePressure = false)
+        )
+        RadarState.setLastMotionActivity(context, null)
+
+        // testLocation() has no speed or bearing, so no motion field is set.
+        val handle = RecordingFraudHandle()
+        track(response(), location = testLocation(), handle = handle)
+
+        val metadata = JSONObject(handle.bodies.single()).getJSONObject("locationMetadata")
+        assertEquals(0, metadata.length())
+    }
+
+    @Test
     fun ipRequestSendsNoTripOptions() {
         RadarSettings.setTripOptions(context, RadarTripOptions("ip-trip"))
         try {
@@ -384,11 +401,10 @@ class RadarTrackVerifiedIpTest {
 
         val payload = RadarPreparedFraudPayload(handle)
         if (location == null) {
-            Radar.apiClient.trackIp(
+            Radar.apiClient.trackIpOnly(
                 stopped = false,
                 foreground = true,
-                reason = "ip reason",
-                preparedFraudPayload = payload,
+                verifiedRequest = RadarVerifiedTrackRequest(payload, reason = "ip reason"),
                 callback = callback
             )
         } else {
@@ -399,9 +415,7 @@ class RadarTrackVerifiedIpTest {
                 source = Radar.RadarLocationSource.FOREGROUND_LOCATION,
                 replayed = false,
                 beacons = null,
-                verified = true,
-                reason = "ip reason",
-                preparedFraudPayload = payload,
+                verifiedRequest = RadarVerifiedTrackRequest(payload, reason = "ip reason"),
                 callback = callback
             )
         }
