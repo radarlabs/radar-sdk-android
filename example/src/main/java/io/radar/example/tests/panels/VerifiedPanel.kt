@@ -131,5 +131,6 @@ fun VerifiedPanel() {
         ActionButton("setExpectedAddress") {
             Radar.setExpectedAddress("111 5th Ave, NY")
         }
+        PlayIntegrityBenchmarkSection()
     }
 }

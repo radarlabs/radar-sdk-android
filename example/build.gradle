@@ -39,10 +39,9 @@ android {
     namespace 'io.radar.example'
 
     sourceSets {
-        main {
-            // FraudKeyOverrideBridge calls the fraud SDK's internal key override only when sdk-fraud is included.
-            java.srcDirs += findProject(':sdk-fraud') != null ? 'src/withFraud/java' : 'src/withoutFraud/java'
-        }
+        // Fraud-only tooling (e.g. the Play Integrity benchmark) compiles only when the
+        // sdk-fraud submodule is checked out; otherwise a no-op stub stands in.
+        main.java.srcDirs += findProject(':sdk-fraud') != null ? 'src/withFraud/java' : 'src/withoutFraud/java'
     }
 }
 
