@@ -21,6 +21,13 @@ internal open class RadarSDKFraud(
 
         var shared = RadarSDKFraud()
 
+        /** The status of a finished preparation. A success without a payload is `ERROR_BAD_REQUEST`. */
+        fun preparationStatus(status: Radar.RadarStatus, payload: RadarPreparedFraudPayload?) = if (status == Radar.RadarStatus.SUCCESS && payload == null) {
+            Radar.RadarStatus.ERROR_BAD_REQUEST
+        } else {
+            status
+        }
+
         fun prepareFraudPayload(
             context: Context,
             logger: RadarLogger,

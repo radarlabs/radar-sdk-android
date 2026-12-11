@@ -28,10 +28,7 @@ internal class RadarRevealRiskManager(
     ) {
         RadarSDKFraud.prepareFraudPayload(context, logger) { status, preparedPayload ->
             if (status != RadarStatus.SUCCESS || preparedPayload == null) {
-                callback(
-                    if (status == RadarStatus.SUCCESS) RadarStatus.ERROR_BAD_REQUEST else status,
-                    null
-                )
+                callback(RadarSDKFraud.preparationStatus(status, preparedPayload), null)
                 return@prepareFraudPayload
             }
 

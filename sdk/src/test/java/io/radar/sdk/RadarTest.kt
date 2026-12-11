@@ -24,6 +24,9 @@ import io.radar.sdk.helpers.RadarMockLocationProvider
 import io.radar.sdk.helpers.RadarPermissionsHelperMock
 import io.radar.sdk.helpers.RadarSDKFraudMock
 import io.radar.sdk.helpers.RadarTestUtils
+import io.radar.sdk.helpers.lastSealedBody
+import io.radar.sdk.helpers.testLocation
+import io.radar.sdk.helpers.trackResponseWithToken
 import io.radar.sdk.model.RadarAddress
 import io.radar.sdk.model.RadarAutocompleteEnrichedAddress
 import io.radar.sdk.model.RadarBeacon
@@ -513,6 +516,8 @@ class RadarTest {
         Radar.locationManager.locationClient = locationClientMock
         Radar.locationManager.permissionsHelper = permissionsHelperMock
         RadarSDKFraud.shared = fraudMock
+        fraudMock.mockStatus = Radar.RadarStatus.SUCCESS
+        fraudMock.mockPayloadMissing = false
         permissionsHelperMock.mockCoarseLocationPermissionGranted = false
         permissionsHelperMock.mockLocationServicesEnabled = true
 
@@ -1047,11 +1052,7 @@ class RadarTest {
         shadowOf(context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
             .setNotificationsEnabled(notificationsEnabled)
         permissionsHelperMock.mockFineLocationPermissionGranted = true
-        val mockLocation = Location("RadarSDK")
-        mockLocation.latitude = 40.78382
-        mockLocation.longitude = -73.97536
-        mockLocation.accuracy = 65f
-        mockLocation.time = System.currentTimeMillis()
+        val mockLocation = testLocation()
         locationClientMock.mockLocation = mockLocation
         apiHelperMock.mockStatus = Radar.RadarStatus.SUCCESS
         apiHelperMock.mockResponse = RadarTestUtils.jsonObjectFromResource("/track.json")
@@ -1136,11 +1137,7 @@ class RadarTest {
     fun test_Radar_tags_included_in_track_request() {
         // Set up location permissions and mock location
         permissionsHelperMock.mockFineLocationPermissionGranted = true
-        val mockLocation = Location("RadarSDK")
-        mockLocation.latitude = 40.78382
-        mockLocation.longitude = -73.97536
-        mockLocation.accuracy = 65f
-        mockLocation.time = System.currentTimeMillis()
+        val mockLocation = testLocation()
         locationClientMock.mockLocation = mockLocation
 
         // Set up mock response
@@ -1196,11 +1193,7 @@ class RadarTest {
     fun test_Radar_tags_not_included_when_empty() {
         // Set up location permissions and mock location
         permissionsHelperMock.mockFineLocationPermissionGranted = true
-        val mockLocation = Location("RadarSDK")
-        mockLocation.latitude = 40.78382
-        mockLocation.longitude = -73.97536
-        mockLocation.accuracy = 65f
-        mockLocation.time = System.currentTimeMillis()
+        val mockLocation = testLocation()
         locationClientMock.mockLocation = mockLocation
 
         // Set up mock response
@@ -1243,11 +1236,7 @@ class RadarTest {
     fun test_Radar_tags_sync_after_set() {
         // Set up location permissions and mock location
         permissionsHelperMock.mockFineLocationPermissionGranted = true
-        val mockLocation = Location("RadarSDK")
-        mockLocation.latitude = 40.78382
-        mockLocation.longitude = -73.97536
-        mockLocation.accuracy = 65f
-        mockLocation.time = System.currentTimeMillis()
+        val mockLocation = testLocation()
         locationClientMock.mockLocation = mockLocation
 
         // Set up mock response
@@ -1297,11 +1286,7 @@ class RadarTest {
         apiHelperMock.clearCapturedParams()
 
         // Create a manual location
-        val manualLocation = Location("RadarSDK")
-        manualLocation.latitude = 40.78382
-        manualLocation.longitude = -73.97536
-        manualLocation.accuracy = 65f
-        manualLocation.time = System.currentTimeMillis()
+        val manualLocation = testLocation()
 
         // Perform manual track
         val latch = CountDownLatch(1)
@@ -1341,11 +1326,7 @@ class RadarTest {
     @Test
     fun test_Radar_altitudeAdjustments_included_in_track_request() {
         permissionsHelperMock.mockFineLocationPermissionGranted = true
-        val mockLocation = Location("RadarSDK")
-        mockLocation.latitude = 40.78382
-        mockLocation.longitude = -73.97536
-        mockLocation.accuracy = 65f
-        mockLocation.time = System.currentTimeMillis()
+        val mockLocation = testLocation()
         locationClientMock.mockLocation = mockLocation
 
         apiHelperMock.mockStatus = Radar.RadarStatus.SUCCESS
@@ -1464,11 +1445,7 @@ class RadarTest {
     @Test
     fun test_Radar_getLocation_success() {
         permissionsHelperMock.mockFineLocationPermissionGranted = true
-        val mockLocation = Location("RadarSDK")
-        mockLocation.latitude = 40.78382
-        mockLocation.longitude = -73.97536
-        mockLocation.accuracy = 65f
-        mockLocation.time = System.currentTimeMillis()
+        val mockLocation = testLocation()
         locationClientMock.mockLocation = mockLocation
 
         val latch = CountDownLatch(1)
@@ -1529,11 +1506,7 @@ class RadarTest {
     @Test
     fun test_Radar_trackOnce_success() {
         permissionsHelperMock.mockFineLocationPermissionGranted = true
-        val mockLocation = Location("RadarSDK")
-        mockLocation.latitude = 40.78382
-        mockLocation.longitude = -73.97536
-        mockLocation.accuracy = 65f
-        mockLocation.time = System.currentTimeMillis()
+        val mockLocation = testLocation()
         locationClientMock.mockLocation = mockLocation
         apiHelperMock.mockStatus = Radar.RadarStatus.SUCCESS
         apiHelperMock.mockResponse = RadarTestUtils.jsonObjectFromResource("/track.json")
@@ -1675,11 +1648,7 @@ class RadarTest {
     @Test
     fun test_Radar_trackOnce_location_success() {
         permissionsHelperMock.mockFineLocationPermissionGranted = false
-        val mockLocation = Location("RadarSDK")
-        mockLocation.latitude = 40.78382
-        mockLocation.longitude = -73.97536
-        mockLocation.accuracy = 65f
-        mockLocation.time = System.currentTimeMillis()
+        val mockLocation = testLocation()
         apiHelperMock.mockStatus = Radar.RadarStatus.SUCCESS
         apiHelperMock.mockResponse = RadarTestUtils.jsonObjectFromResource("/track.json")
 
@@ -2105,11 +2074,7 @@ class RadarTest {
 
         // Set up permissions and location
         permissionsHelperMock.mockFineLocationPermissionGranted = true
-        val mockLocation = Location("RadarSDK")
-        mockLocation.latitude = 40.78382
-        mockLocation.longitude = -73.97536
-        mockLocation.accuracy = 65f
-        mockLocation.time = System.currentTimeMillis()
+        val mockLocation = testLocation()
         locationClientMock.mockLocation = mockLocation
 
         // Mock API response with inAppMessages
@@ -2180,11 +2145,7 @@ class RadarTest {
 
         // Set up permissions and location
         permissionsHelperMock.mockFineLocationPermissionGranted = true
-        val mockLocation = Location("RadarSDK")
-        mockLocation.latitude = 40.78382
-        mockLocation.longitude = -73.97536
-        mockLocation.accuracy = 65f
-        mockLocation.time = System.currentTimeMillis()
+        val mockLocation = testLocation()
         locationClientMock.mockLocation = mockLocation
 
         // Mock API response with inAppMessages
@@ -2633,11 +2594,7 @@ class RadarTest {
 
             // Set up permissions and location
             permissionsHelperMock.mockFineLocationPermissionGranted = true
-            val mockLocation = Location("RadarSDK")
-            mockLocation.latitude = 40.78382
-            mockLocation.longitude = -73.97536
-            mockLocation.accuracy = 65f
-            mockLocation.time = System.currentTimeMillis()
+            val mockLocation = testLocation()
             locationClientMock.mockLocation = mockLocation
 
             // Set up track call to at the end of startTrip to return remote "on-trip" settings of Continuous
@@ -3151,11 +3108,7 @@ class RadarTest {
     @Test
     fun test_Radar_getContext_success() {
         permissionsHelperMock.mockFineLocationPermissionGranted = true
-        val mockLocation = Location("RadarSDK")
-        mockLocation.latitude = 40.78382
-        mockLocation.longitude = -73.97536
-        mockLocation.accuracy = 65f
-        mockLocation.time = System.currentTimeMillis()
+        val mockLocation = testLocation()
         locationClientMock.mockLocation = mockLocation
         apiHelperMock.mockStatus = Radar.RadarStatus.SUCCESS
         apiHelperMock.mockResponse = RadarTestUtils.jsonObjectFromResource("/context.json")
@@ -3183,11 +3136,7 @@ class RadarTest {
     @Test
     fun test_Radar_getContext_location_success() {
         permissionsHelperMock.mockFineLocationPermissionGranted = false
-        val mockLocation = Location("RadarSDK")
-        mockLocation.latitude = 40.78382
-        mockLocation.longitude = -73.97536
-        mockLocation.accuracy = 65f
-        mockLocation.time = System.currentTimeMillis()
+        val mockLocation = testLocation()
         apiHelperMock.mockStatus = Radar.RadarStatus.SUCCESS
         apiHelperMock.mockResponse = RadarTestUtils.jsonObjectFromResource("/context.json")
 
@@ -3252,11 +3201,7 @@ class RadarTest {
     @Test
     fun test_Radar_searchPlaces_success() {
         permissionsHelperMock.mockFineLocationPermissionGranted = true
-        val mockLocation = Location("RadarSDK")
-        mockLocation.latitude = 40.78382
-        mockLocation.longitude = -73.97536
-        mockLocation.accuracy = 65f
-        mockLocation.time = System.currentTimeMillis()
+        val mockLocation = testLocation()
         locationClientMock.mockLocation = mockLocation
         apiHelperMock.mockStatus = Radar.RadarStatus.SUCCESS
         apiHelperMock.mockResponse = RadarTestUtils.jsonObjectFromResource("/search_places.json")
@@ -3284,11 +3229,7 @@ class RadarTest {
     @Test
     fun test_Radar_searchPlacesWithChainMetadata_success() {
         permissionsHelperMock.mockFineLocationPermissionGranted = true
-        val mockLocation = Location("RadarSDK")
-        mockLocation.latitude = 40.78382
-        mockLocation.longitude = -73.97536
-        mockLocation.accuracy = 65f
-        mockLocation.time = System.currentTimeMillis()
+        val mockLocation = testLocation()
         locationClientMock.mockLocation = mockLocation
         apiHelperMock.mockStatus = Radar.RadarStatus.SUCCESS
         apiHelperMock.mockResponse = RadarTestUtils.jsonObjectFromResource("/search_places_chain_metadata.json")
@@ -3318,11 +3259,7 @@ class RadarTest {
     @Test
     fun test_Radar_searchPlaces_location_success() {
         permissionsHelperMock.mockFineLocationPermissionGranted = false
-        val mockLocation = Location("RadarSDK")
-        mockLocation.latitude = 40.78382
-        mockLocation.longitude = -73.97536
-        mockLocation.accuracy = 65f
-        mockLocation.time = System.currentTimeMillis()
+        val mockLocation = testLocation()
         apiHelperMock.mockStatus = Radar.RadarStatus.SUCCESS
         apiHelperMock.mockResponse = RadarTestUtils.jsonObjectFromResource("/search_places.json")
 
@@ -3393,11 +3330,7 @@ class RadarTest {
     @Test
     fun test_Radar_searchGeofences_success() {
         permissionsHelperMock.mockFineLocationPermissionGranted = true
-        val mockLocation = Location("RadarSDK")
-        mockLocation.latitude = 40.78382
-        mockLocation.longitude = -73.97536
-        mockLocation.accuracy = 65f
-        mockLocation.time = System.currentTimeMillis()
+        val mockLocation = testLocation()
         locationClientMock.mockLocation = mockLocation
         apiHelperMock.mockStatus = Radar.RadarStatus.SUCCESS
         apiHelperMock.mockResponse = RadarTestUtils.jsonObjectFromResource("/search_geofences.json")
@@ -3437,11 +3370,7 @@ class RadarTest {
     @Test
     fun test_Radar_searchGeofences_location_success() {
         permissionsHelperMock.mockFineLocationPermissionGranted = false
-        val mockLocation = Location("RadarSDK")
-        mockLocation.latitude = 40.78382
-        mockLocation.longitude = -73.97536
-        mockLocation.accuracy = 65f
-        mockLocation.time = System.currentTimeMillis()
+        val mockLocation = testLocation()
         apiHelperMock.mockStatus = Radar.RadarStatus.SUCCESS
         apiHelperMock.mockResponse = RadarTestUtils.jsonObjectFromResource("/search_geofences.json")
 
@@ -3947,11 +3876,7 @@ class RadarTest {
         locationClientMock.mockLocation = null
 
         permissionsHelperMock.mockFineLocationPermissionGranted = true
-        val mockLocation = Location("RadarSDK")
-        mockLocation.latitude = 40.78382
-        mockLocation.longitude = -73.97536
-        mockLocation.accuracy = 65f
-        mockLocation.time = System.currentTimeMillis()
+        val mockLocation = testLocation()
         locationClientMock.mockLocation = mockLocation
         apiHelperMock.mockStatus = Radar.RadarStatus.SUCCESS
         apiHelperMock.mockResponse = RadarTestUtils.jsonObjectFromResource("/geocode.json")
@@ -4247,11 +4172,7 @@ class RadarTest {
     @Test
     fun test_Radar_getDistance_success() {
         permissionsHelperMock.mockFineLocationPermissionGranted = true
-        val mockLocation = Location("RadarSDK")
-        mockLocation.latitude = 40.78382
-        mockLocation.longitude = -73.97536
-        mockLocation.accuracy = 65f
-        mockLocation.time = System.currentTimeMillis()
+        val mockLocation = testLocation()
         locationClientMock.mockLocation = mockLocation
         apiHelperMock.mockStatus = Radar.RadarStatus.SUCCESS
         apiHelperMock.mockResponse = RadarTestUtils.jsonObjectFromResource("/route_distance.json")
@@ -4293,11 +4214,7 @@ class RadarTest {
     private fun setUpLogConversionTest() {
         permissionsHelperMock.mockFineLocationPermissionGranted = true
         apiHelperMock.mockStatus = Radar.RadarStatus.SUCCESS
-        val mockLocation = Location("RadarSDK")
-        mockLocation.latitude = 40.78382
-        mockLocation.longitude = -73.97536
-        mockLocation.accuracy = 65f
-        mockLocation.time = System.currentTimeMillis()
+        val mockLocation = testLocation()
         locationClientMock.mockLocation = mockLocation
         val trackPath = "v1/track"
         apiHelperMock.addMockResponse(trackPath, RadarTestUtils.jsonObjectFromResource("/track.json")!!)
@@ -4593,11 +4510,7 @@ class RadarTest {
     fun test_Radar_setTags_included_in_track_request() {
         // Set up location permissions and mock location
         permissionsHelperMock.mockFineLocationPermissionGranted = true
-        val mockLocation = Location("RadarSDK")
-        mockLocation.latitude = 40.78382
-        mockLocation.longitude = -73.97536
-        mockLocation.accuracy = 65f
-        mockLocation.time = System.currentTimeMillis()
+        val mockLocation = testLocation()
         locationClientMock.mockLocation = mockLocation
 
         // Set up mock response
@@ -4668,20 +4581,7 @@ class RadarTest {
 
     @Test
     fun test_Radar_trackVerified_includesExpectedAddress() {
-        permissionsHelperMock.mockFineLocationPermissionGranted = true
-        apiHelperMock.mockStatus = Radar.RadarStatus.SUCCESS
-        apiHelperMock.queueMockResponses(
-            "v1/config",
-            listOf(RadarTestUtils.jsonObjectFromResource("/get_config_response.json"))
-        )
-        apiHelperMock.addMockResponse("v1/track", RadarTestUtils.jsonObjectFromResource("/track.json")!!)
-
-        val mockLocation = Location("RadarSDK")
-        mockLocation.latitude = 40.78382
-        mockLocation.longitude = -73.97536
-        mockLocation.accuracy = 65f
-        mockLocation.time = System.currentTimeMillis()
-        locationClientMock.mockLocation = mockLocation
+        mockTrackVerifiedSuccess()
 
         val expectedAddress = "841 Broadway, New York, NY 10003"
         Radar.setExpectedAddress(expectedAddress)
@@ -4701,32 +4601,13 @@ class RadarTest {
         assertEquals("v1/track", apiHelperMock.lastCapturedPath)
         assertTrue(apiHelperMock.lastCapturedVerified)
 
-        val params = JSONObject(fraudMock.lastHandle!!.sealOptions.single()["body"] as String)
+        val params = fraudMock.lastSealedBody()
         assertEquals(expectedAddress, params.getString("expectedAddress"))
         assertFalse(params.has("fraudPayload"))
         assertEquals(fraudMock.mockPayload, apiHelperMock.lastCapturedParams!!.toString())
 
         Radar.setExpectedAddress(null)
     }
-
-    private fun mockTrackVerifiedSuccess() {
-        permissionsHelperMock.mockFineLocationPermissionGranted = true
-        apiHelperMock.mockStatus = Radar.RadarStatus.SUCCESS
-        apiHelperMock.queueMockResponses(
-            "v1/config",
-            listOf(RadarTestUtils.jsonObjectFromResource("/get_config_response.json"))
-        )
-        apiHelperMock.addMockResponse("v1/track", RadarTestUtils.jsonObjectFromResource("/track.json")!!)
-
-        val mockLocation = Location("RadarSDK")
-        mockLocation.latitude = 40.78382
-        mockLocation.longitude = -73.97536
-        mockLocation.accuracy = 65f
-        mockLocation.time = System.currentTimeMillis()
-        locationClientMock.mockLocation = mockLocation
-    }
-
-    private fun lastTrackVerifiedBody(): JSONObject = JSONObject(fraudMock.lastHandle!!.sealOptions.single()["body"] as String)
 
     @Test
     fun test_Radar_trackVerified_options_sendsReasonAndTransactionId() {
@@ -4749,7 +4630,7 @@ class RadarTest {
         assertEquals(Radar.RadarStatus.SUCCESS, callbackStatus)
         assertEquals("v1/track", apiHelperMock.lastCapturedPath)
         assertTrue(apiHelperMock.lastCapturedVerified)
-        val params = lastTrackVerifiedBody()
+        val params = fraudMock.lastSealedBody()
         assertEquals("options reason", params.getString("reason"))
         assertEquals("options-tx", params.getString("transactionId"))
     }
@@ -4772,17 +4653,10 @@ class RadarTest {
         assertTrue(latch.await(LATCH_TIMEOUT, TimeUnit.SECONDS))
 
         assertEquals(Radar.RadarStatus.SUCCESS, callbackStatus)
-        val params = lastTrackVerifiedBody()
+        val params = fraudMock.lastSealedBody()
         assertEquals("builder reason", params.getString("reason"))
         assertEquals("builder-tx", params.getString("transactionId"))
     }
-
-    /** A JWS track response with a token, which an IP-only check needs. */
-    private fun trackResponseWithToken(): JSONObject = RadarTestUtils.jsonObjectFromResource("/track.json")!!
-        .put("token", "verified-token")
-        .put("expiresAt", "2030-01-01T00:00:00.000Z")
-        .put("expiresIn", 90)
-        .put("passed", true)
 
     private fun trackVerifiedAndWait(
         options: RadarTrackVerifiedOptions
@@ -4811,7 +4685,7 @@ class RadarTest {
         assertEquals(Radar.RadarStatus.SUCCESS, status)
         assertEquals(RadarVerificationLevel.PRECISE, token?.verificationLevel)
         assertTrue(locationClientMock.getCurrentLocationCount > 0)
-        assertEquals(40.78382, lastTrackVerifiedBody().getDouble("latitude"), 0.0)
+        assertEquals(40.78382, fraudMock.lastSealedBody().getDouble("latitude"), 0.0)
     }
 
     @Test
@@ -4826,7 +4700,7 @@ class RadarTest {
         )
 
         assertEquals(Radar.RadarStatus.SUCCESS, status)
-        assertTrue(lastTrackVerifiedBody().has("latitude"))
+        assertTrue(fraudMock.lastSealedBody().has("latitude"))
     }
 
     @Test
@@ -4846,7 +4720,7 @@ class RadarTest {
         assertEquals("no location request and no prompt", 0, locationClientMock.getCurrentLocationCount)
         assertNull(fraudMock.lastLocation)
         assertFalse(apiHelperMock.capturedPaths.any { it.startsWith("v1/search/beacons") })
-        val params = lastTrackVerifiedBody()
+        val params = fraudMock.lastSealedBody()
         listOf("latitude", "longitude", "accuracy", "locationMetadata").forEach { field ->
             assertFalse("IP-only check must not send $field", params.has(field))
         }
@@ -4878,7 +4752,7 @@ class RadarTest {
 
         assertEquals(Radar.RadarStatus.SUCCESS, status)
         assertEquals(RadarVerificationLevel.IP, token?.verificationLevel)
-        assertFalse(lastTrackVerifiedBody().has("latitude"))
+        assertFalse(fraudMock.lastSealedBody().has("latitude"))
     }
 
     @Test
@@ -4903,7 +4777,7 @@ class RadarTest {
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks()
         assertTrue(latch.await(LATCH_TIMEOUT, TimeUnit.SECONDS))
 
-        val params = lastTrackVerifiedBody()
+        val params = fraudMock.lastSealedBody()
         assertEquals("manual", params.getString("reason"))
         assertFalse(params.has("transactionId"))
     }
@@ -4923,7 +4797,7 @@ class RadarTest {
     @Test
     fun test_Radar_trackVerified_tracesEachStep() {
         Radar.traceManager!!.overrideSampledForTesting(true)
-        mockTrackVerifiedBeacons()
+        mockTrackVerifiedSuccess()
 
         assertEquals(Radar.RadarStatus.SUCCESS, trackVerifiedAndWait())
 
@@ -4995,7 +4869,7 @@ class RadarTest {
             .putBoolean("track_verified_auto_failover", false)
             .commit()
         Radar.traceManager!!.overrideSampledForTesting(true)
-        mockTrackVerifiedBeacons()
+        mockTrackVerifiedSuccess()
         apiHelperMock.queueMockResponses(
             "v1/config",
             listOf(JSONObject().put("error", "not a radar response"), RadarTestUtils.jsonObjectFromResource("/get_config_response.json"))
@@ -5012,7 +4886,7 @@ class RadarTest {
     @Test
     fun test_Radar_trackVerified_locationFailure_endsTrace() {
         Radar.traceManager!!.overrideSampledForTesting(true)
-        mockTrackVerifiedBeacons()
+        mockTrackVerifiedSuccess()
         locationClientMock.mockLocation = null
 
         assertEquals(Radar.RadarStatus.ERROR_LOCATION, trackVerifiedAndWait())
@@ -5025,18 +4899,9 @@ class RadarTest {
     @Test
     fun test_Radar_trackVerified_fraudPreparationFailure_endsFraudSpanWithError() {
         Radar.traceManager!!.overrideSampledForTesting(true)
-        mockTrackVerifiedBeacons()
-        RadarSDKFraud.shared = object : RadarSDKFraud() {
-            override fun prepareFraudPayload(
-                context: Context,
-                logger: RadarLogger,
-                location: Location?,
-                googlePlayProjectNumber: Long?,
-                callback: (Radar.RadarStatus, RadarPreparedFraudPayload?) -> Unit
-            ) {
-                callback(Radar.RadarStatus.ERROR_PLUGIN, null)
-            }
-        }
+        mockTrackVerifiedSuccess()
+        fraudMock.mockStatus = Radar.RadarStatus.ERROR_PLUGIN
+        fraudMock.mockPayloadMissing = true
 
         assertEquals(Radar.RadarStatus.ERROR_PLUGIN, trackVerifiedAndWait())
 
@@ -5049,19 +4914,10 @@ class RadarTest {
     @Test
     fun test_Radar_trackVerified_preparationFailuresPreserveStatusAndRejectMissingPayload() {
         for (preparationStatus in listOf(Radar.RadarStatus.ERROR_PLUGIN, Radar.RadarStatus.ERROR_BAD_REQUEST, Radar.RadarStatus.SUCCESS)) {
-            mockTrackVerifiedBeacons()
+            mockTrackVerifiedSuccess()
             apiHelperMock.clearCapturedParams()
-            RadarSDKFraud.shared = object : RadarSDKFraud() {
-                override fun prepareFraudPayload(
-                    context: Context,
-                    logger: RadarLogger,
-                    location: Location?,
-                    googlePlayProjectNumber: Long?,
-                    callback: (Radar.RadarStatus, RadarPreparedFraudPayload?) -> Unit
-                ) {
-                    callback(preparationStatus, null)
-                }
-            }
+            fraudMock.mockStatus = preparationStatus
+            fraudMock.mockPayloadMissing = true
             val latch = CountDownLatch(1)
             var callbackStatus: Radar.RadarStatus? = null
             Radar.trackVerified { status, token ->
@@ -5081,7 +4937,8 @@ class RadarTest {
         }
     }
 
-    private fun mockTrackVerifiedBeacons(): Location {
+    /** Mocks a successful precise trackVerified call with location permission, and returns the device location. */
+    private fun mockTrackVerifiedSuccess(): Location {
         permissionsHelperMock.mockFineLocationPermissionGranted = true
         apiHelperMock.mockStatus = Radar.RadarStatus.SUCCESS
         apiHelperMock.queueMockResponses(
@@ -5090,11 +4947,7 @@ class RadarTest {
         )
         apiHelperMock.addMockResponse("v1/track", RadarTestUtils.jsonObjectFromResource("/track.json")!!)
 
-        val mockLocation = Location("RadarSDK")
-        mockLocation.latitude = 40.78382
-        mockLocation.longitude = -73.97536
-        mockLocation.accuracy = 65f
-        mockLocation.time = System.currentTimeMillis()
+        val mockLocation = testLocation()
         locationClientMock.mockLocation = mockLocation
         return mockLocation
     }
@@ -5109,14 +4962,14 @@ class RadarTest {
         }
 
         ShadowLooper.runUiThreadTasksIncludingDelayedTasks()
-        latch.await(LATCH_TIMEOUT, TimeUnit.SECONDS)
+        assertTrue(latch.await(LATCH_TIMEOUT, TimeUnit.SECONDS))
         return callbackStatus
     }
 
     @Test
     fun test_Radar_trackVerified_beacons_usesContinuouslyRangedBeacons() {
         Radar.traceManager!!.overrideSampledForTesting(true)
-        val mockLocation = mockTrackVerifiedBeacons()
+        val mockLocation = mockTrackVerifiedSuccess()
         val beacon = RadarBeacon(
             uuid = "2f234454-cf6d-4a0f-adf2-f4911ba9ffa6",
             major = "1",
@@ -5167,7 +5020,7 @@ class RadarTest {
 
     @Test
     fun test_Radar_trackVerified_beacons_continuousWarmingUp_fallsBackToOneShot() {
-        val mockLocation = mockTrackVerifiedBeacons()
+        val mockLocation = mockTrackVerifiedSuccess()
         apiHelperMock.queueMockResponses(
             "v1/search/beacons",
             listOf(JSONObject().put("meta", JSONObject().put("code", 200)).put("beacons", JSONArray()))
@@ -5204,7 +5057,7 @@ class RadarTest {
     @Test
     fun test_Radar_trackVerified_beacons_continuousMiss_searchesOnceForBothManagers() {
         val uuid = "2f234454-cf6d-4a0f-adf2-f4911ba9ffa6"
-        val mockLocation = mockTrackVerifiedBeacons()
+        val mockLocation = mockTrackVerifiedSuccess()
         apiHelperMock.queueMockResponses(
             "v1/search/beacons",
             listOf(
@@ -5255,7 +5108,7 @@ class RadarTest {
 
     @Test
     fun test_Radar_trackVerified_beacons_continuousNotStarted_fallsBackToOneShot() {
-        mockTrackVerifiedBeacons()
+        mockTrackVerifiedSuccess()
         apiHelperMock.queueMockResponses(
             "v1/search/beacons",
             listOf(JSONObject().put("meta", JSONObject().put("code", 200)).put("beacons", JSONArray()))

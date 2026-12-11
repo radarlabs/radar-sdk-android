@@ -394,9 +394,8 @@ class RadarTrackResponseFormatTest {
             source = Radar.RadarLocationSource.FOREGROUND_LOCATION,
             replayed = false,
             beacons = null,
-            verified = verified,
-            preparedFraudPayload = if (verified) {
-                RadarPreparedFraudPayload(StubFraudHandle())
+            verifiedRequest = if (verified) {
+                RadarVerifiedTrackRequest(RadarPreparedFraudPayload(StubFraudHandle()))
             } else {
                 null
             },
