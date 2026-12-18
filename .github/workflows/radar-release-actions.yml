@@ -27,3 +27,47 @@ jobs:
           ORG_GRADLE_PROJECT_SIGNINGPASSWORD: ${{ secrets.ORG_GRADLE_PROJECT_SIGNINGPASSWORD }}
           SNAPSHOT: false
         run: ./gradlew build publishAggregationToCentralPortal
+
+  # Starts the React Native native SDK update, which opens a draft PR that moves
+  # react-native-radar to this release. Uses the org-owned SDK release GitHub App,
+  # because GITHUB_TOKEN cannot send events to another repository.
+  Notify-React-Native:
+    needs: Build-And-Publish
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    steps:
+      # The publish step returns before Maven Central serves the artifact. The
+      # React Native PR CI resolves io.radar:sdk from Maven Central, so wait for it.
+      - name: Wait for Maven Central
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          URL="https://repo1.maven.org/maven2/io/radar/sdk/$TAG/sdk-$TAG.pom"
+          for _ in $(seq 1 90); do
+            if curl -fsI "$URL" > /dev/null; then
+              echo "io.radar:sdk:$TAG is on Maven Central."
+              exit 0
+            fi
+            sleep 60
+          done
+          echo "::error::io.radar:sdk:$TAG is not on Maven Central after 90 minutes."
+          exit 1
+
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.SDK_RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.SDK_RELEASE_APP_PRIVATE_KEY }}
+          owner: radarlabs
+          repositories: react-native-radar
+          permission-contents: write
+
+      - name: Trigger the React Native native SDK update
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh api repos/radarlabs/react-native-radar/dispatches \
+            -f event_type=android-sdk-release \
+            -f "client_payload[version]=$TAG"
