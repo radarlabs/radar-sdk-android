@@ -180,6 +180,10 @@ internal class RadarVerificationManager(
             call.trace.desiredAccuracy(call.options.desiredAccuracy).beacons(call.options.beacons)
         }
 
+        // The Play Integrity warm-up doesn't need the location, so it runs while the
+        // location request does.
+        RadarSDKFraud.warmUpIntegrity(context, config.googlePlayProjectNumber)
+
         Radar.locationManager.getLocation(
             call.options.desiredAccuracy,
             Radar.RadarLocationSource.FOREGROUND_LOCATION,
