@@ -21,8 +21,6 @@ import io.radar.example.components.ActionButton
 import io.radar.example.components.ActionButtonStyle
 import io.radar.example.components.FieldEditor
 import io.radar.example.store.LocalLogStore
-import io.radar.sdk.fraud.internal.PlayIntegrityBenchmark
-import io.radar.sdk.fraud.internal.RadarInternalApi
 
 private const val PREFS = "io.radar.example.integrityBenchmark"
 private const val KEY_PROJECT_NUMBER = "googlePlayProjectNumber"
@@ -32,7 +30,6 @@ private const val KEY_PROJECT_NUMBER = "googlePlayProjectNumber"
  * (every sample) goes in the result's detail, and every sample is also in
  * `adb logcat -s RadarIntegrityBench`.
  */
-@OptIn(RadarInternalApi::class)
 @Composable
 fun PlayIntegrityBenchmarkSection() {
     val log = LocalLogStore.current
