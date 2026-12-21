@@ -1,5 +1,6 @@
 package io.radar.sdk
 
+import android.Manifest
 import android.app.Activity
 import android.app.Application
 import android.app.NotificationChannel
@@ -1065,6 +1066,79 @@ class RadarTest {
 
         assertEquals("v1/track", apiHelperMock.lastCapturedPath)
         return apiHelperMock.lastCapturedParams
+    }
+
+    private fun withBluetoothPermission(declared: Boolean = true, test: () -> Unit) {
+        val previousTarget = context.applicationInfo.targetSdkVersion
+        context.applicationInfo.targetSdkVersion = Build.VERSION_CODES.S
+        val info = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
+        info.applicationInfo!!.targetSdkVersion = Build.VERSION_CODES.S
+        info.requestedPermissions = if (declared) arrayOf(Manifest.permission.BLUETOOTH_SCAN) else emptyArray()
+        shadowOf(context.packageManager).installPackage(info)
+        shadowOf(context as Application).denyPermissions(Manifest.permission.BLUETOOTH_SCAN)
+        val preferences = context.getSharedPreferences("RadarSDK", Context.MODE_PRIVATE)
+        preferences.edit().remove("bluetooth_permission_observed").commit()
+        try {
+            test()
+        } finally {
+            context.applicationInfo.targetSdkVersion = previousTarget
+            preferences.edit().remove("bluetooth_permission_observed").commit()
+        }
+    }
+
+    private fun assertBluetoothRequests(expected: Boolean?) {
+        apiHelperMock.clearCapturedParams()
+        Radar.apiClient.getConfig("resume")
+        ShadowLooper.runUiThreadTasksIncludingDelayedTasks()
+        val config = apiHelperMock.capturedPaths.first { it.startsWith("v1/config") }
+        val track = trackOnceAndCaptureParams(notificationsEnabled = true)!!
+        if (expected == null) {
+            assertFalse(config.contains("bluetoothAuthorization"))
+            assertFalse(track.has("bluetoothAuthorization"))
+        } else {
+            assertTrue(config.contains("&bluetoothAuthorization=$expected"))
+            assertEquals(expected, track.get("bluetoothAuthorization"))
+        }
+    }
+
+    @Test
+    fun bluetoothAuthorizationReportsGrantAndRevocation() = withBluetoothPermission {
+        assertBluetoothRequests(null)
+        shadowOf(context as Application).grantPermissions(Manifest.permission.BLUETOOTH_SCAN)
+        assertBluetoothRequests(true)
+        shadowOf(context).denyPermissions(Manifest.permission.BLUETOOTH_SCAN)
+        assertBluetoothRequests(false)
+    }
+
+    @Test
+    fun bluetoothAuthorizationRemembersDenialAfterAndroidStopsShowingRationale() = withBluetoothPermission {
+        val activity = Robolectric.buildActivity(Activity::class.java).create().get()
+        val manager = shadowOf(activity.packageManager)
+        manager.setShouldShowRequestPermissionRationale(Manifest.permission.BLUETOOTH_SCAN, true)
+        activity.applicationInfo.targetSdkVersion = Build.VERSION_CODES.S
+        RadarActivityLifecycleCallbacks().onActivityResumed(activity)
+        manager.setShouldShowRequestPermissionRationale(Manifest.permission.BLUETOOTH_SCAN, false)
+        assertEquals(false, RadarUtils.getBluetoothAuthorization(activity.applicationContext))
+    }
+
+    @Test
+    fun bluetoothAuthorizationIgnoresHistoryWhenPermissionIsMissing() = withBluetoothPermission(declared = false) {
+        RadarSettings.recordBluetoothPermission(context)
+        assertNull(RadarUtils.getBluetoothAuthorization(context))
+    }
+
+    @Test
+    fun bluetoothAuthorizationIgnoresLegacyTargets() = withBluetoothPermission {
+        context.applicationInfo.targetSdkVersion = Build.VERSION_CODES.R
+        shadowOf(context as Application).grantPermissions(Manifest.permission.BLUETOOTH_SCAN)
+        assertNull(RadarUtils.getBluetoothAuthorization(context))
+    }
+
+    @Test
+    @Config(sdk = [Build.VERSION_CODES.N_MR1])
+    fun bluetoothAuthorizationIsUnknownBeforeAndroid12() = withBluetoothPermission {
+        shadowOf(context as Application).grantPermissions(Manifest.permission.BLUETOOTH_SCAN)
+        assertNull(RadarUtils.getBluetoothAuthorization(context))
     }
 
     @Test

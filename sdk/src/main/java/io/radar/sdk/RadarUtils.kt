@@ -2,6 +2,7 @@ package io.radar.sdk
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.NotificationManager
 import android.content.Context
 import android.content.SharedPreferences
@@ -11,6 +12,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.provider.Settings
+import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import java.text.ParseException
@@ -91,6 +93,37 @@ internal object RadarUtils {
         }
         val channels = notificationManager.notificationChannels.filter { it.id != RadarForegroundService.CHANNEL_ID }
         return channels.isEmpty() || channels.any { it.importance != NotificationManager.IMPORTANCE_NONE }
+    }
+
+    internal fun getBluetoothAuthorization(context: Context): Boolean? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || context.applicationInfo.targetSdkVersion < Build.VERSION_CODES.S) {
+            return null
+        }
+
+        return try {
+            val permission = Manifest.permission.BLUETOOTH_SCAN
+            val granted = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+            val observed = RadarSettings.hasObservedBluetoothPermission(context)
+            if (!granted) {
+                // Android can give the same result before the first prompt and after repeated denials.
+                // Without a past decision or a hint to explain the next prompt, we cannot tell which.
+                if (!observed && (context !is Activity || !ActivityCompat.shouldShowRequestPermissionRationale(context, permission))) {
+                    return null
+                }
+
+                // An app update can remove the permission from the manifest. That is not a denial.
+                val info = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
+                if (info.requestedPermissions?.contains(permission) != true) {
+                    return null
+                }
+            }
+            if (!observed) {
+                RadarSettings.recordBluetoothPermission(context)
+            }
+            granted
+        } catch (e: Exception) {
+            null
+        }
     }
 
     internal fun getLocationAccuracyAuthorization(context: Context): String {
