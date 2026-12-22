@@ -35,6 +35,7 @@ internal object RadarSettings {
     private const val KEY_TRIP = "trip"
     private const val KEY_LOG_LEVEL = "log_level"
     private const val KEY_HOST = "host"
+    private const val KEY_BLUETOOTH_PERMISSION_OBSERVED = "bluetooth_permission_observed"
     private const val KEY_PERMISSIONS_DENIED = "permissions_denied"
     private const val KEY_LAST_TRACKED_TIME = "last_tracked_time"
     private const val KEY_VERIFIED_HOST = "verified_host"
@@ -373,6 +374,12 @@ internal object RadarSettings {
     }
 
     internal fun getPermissionsDenied(context: Context): Boolean = getSharedPreferences(context).getBoolean(KEY_PERMISSIONS_DENIED, false)
+
+    internal fun hasObservedBluetoothPermission(context: Context): Boolean = getSharedPreferences(context).getBoolean(KEY_BLUETOOTH_PERMISSION_OBSERVED, false)
+
+    internal fun recordBluetoothPermission(context: Context) {
+        getSharedPreferences(context).edit { putBoolean(KEY_BLUETOOTH_PERMISSION_OBSERVED, true) }
+    }
 
     internal fun updateLastTrackedTime(context: Context) {
         val timestampSeconds = System.currentTimeMillis() / 1000

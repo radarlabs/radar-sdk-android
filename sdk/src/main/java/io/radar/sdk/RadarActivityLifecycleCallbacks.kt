@@ -70,6 +70,8 @@ internal class RadarActivityLifecycleCallbacks(
     }
 
     override fun onActivityResumed(activity: Activity) {
+        // Only an Activity can tell us if Android suggests a rationale after a denial.
+        RadarUtils.getBluetoothAuthorization(activity)
         val wasBackgrounded = count == 0
         if (count == 0 && !isFirstOnResume) {
             try {

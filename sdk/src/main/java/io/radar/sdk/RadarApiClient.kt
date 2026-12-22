@@ -196,6 +196,7 @@ internal class RadarApiClient(
         queryParams.append("&locationAuthorization=${RadarUtils.getLocationAuthorization(context)}")
         queryParams.append("&locationAccuracyAuthorization=${RadarUtils.getLocationAccuracyAuthorization(context)}")
         queryParams.append("&notificationAuthorization=${RadarUtils.getNotificationAuthorization(context)}")
+        RadarUtils.getBluetoothAuthorization(context)?.let { queryParams.append("&bluetoothAuthorization=$it") }
         queryParams.append("&verified=$verified")
         queryParams.append("&usage=$usage")
         val clientSdkConfiguration = RadarSettings.getClientSdkConfiguration(context).toString()
@@ -446,6 +447,7 @@ internal class RadarApiClient(
             if (beacons != null) {
                 params.putOpt("beacons", RadarBeacon.toJson(beacons))
             }
+            params.putOpt("bluetoothAuthorization", RadarUtils.getBluetoothAuthorization(context))
             params.putOpt("locationAuthorization", RadarUtils.getLocationAuthorization(context))
             params.putOpt("locationAccuracyAuthorization", RadarUtils.getLocationAccuracyAuthorization(context))
             params.putOpt("notificationAuthorization", RadarUtils.getNotificationAuthorization(context))
