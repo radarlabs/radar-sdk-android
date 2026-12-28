@@ -60,7 +60,7 @@ Lint and ktlint use baselines (`sdk/lint-baseline.xml`, `sdk/ktlint-baseline.xml
 ## Opening a pull request
 
 1. Branch off `master` and push to your fork.
-2. Open a PR against `master`. The PR template will prompt you for a summary, type of change, manual test steps, and a checklist — please fill it in.
+2. Open a PR against `master`. The PR template will prompt you for a summary, type of change, verification, and a checklist — please fill it in.
    - **Radar internal contributors:** link the Linear ticket (e.g. `FENCE-1234`).
    - **External contributors:** delete the internal-only section and link any related GitHub issue (e.g. `Closes #123`).
 3. Make sure CI is green (ktlint, Android lint, unit tests).
