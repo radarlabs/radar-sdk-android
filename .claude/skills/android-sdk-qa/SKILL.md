@@ -27,10 +27,8 @@ APK=example/build/outputs/apk/debug/example-debug.apk
 ```
 
 - A first build takes 1 to 3 minutes. The build needs JDK 17 or later, which Android Studio includes.
-- Without the `sdk-fraud` submodule the build still passes, but verified calls carry no fraud data. Check that the folder
-  is not empty.
+- Check that `sdk-fraud` is not empty: without it the build passes, but verified calls carry no fraud data.
 - To compare with the base branch, build it in its own worktree with its own `QA` folder.
-- `Daemon compilation failed` in the log is noise when the build still succeeds.
 - Prove which build you installed: find a string only your change has with
   `unzip -p "$APK" 'classes*.dex' | grep -ac '<string>'`.
 
