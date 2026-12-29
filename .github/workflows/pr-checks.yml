@@ -56,7 +56,7 @@ jobs:
       - name: Summarize test results
         if: always()
         run: |
-          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
           import glob, xml.etree.ElementTree as ET
           files = glob.glob("sdk/build/test-results/testDebugUnitTest/*.xml")
           t = f = e = s = 0
