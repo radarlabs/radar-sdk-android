@@ -53,6 +53,21 @@ jobs:
       - name: Run unit tests
         run: ./gradlew :sdk:testDebugUnitTest --stacktrace
 
+      - name: Summarize test results
+        if: always()
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import glob, xml.etree.ElementTree as ET
+          files = glob.glob("sdk/build/test-results/testDebugUnitTest/*.xml")
+          t = f = e = s = 0
+          for path in files:
+              r = ET.parse(path).getroot()
+              t += int(r.get("tests", 0)); f += int(r.get("failures", 0))
+              e += int(r.get("errors", 0)); s += int(r.get("skipped", 0))
+          print("### Unit tests")
+          print(f"{t} tests in {len(files)} classes: {t - f - e - s} passed, {f + e} failed, {s} skipped")
+          PY
+
       - name: Upload test reports on failure
         if: failure()
         uses: actions/upload-artifact@v4
