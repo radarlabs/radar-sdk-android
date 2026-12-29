@@ -55,6 +55,11 @@ internal class RadarApiHelperMock : RadarApiHelper() {
     internal val capturedPaths = mutableListOf<String>()
 
     /**
+     * Bodies of every `v1/events` request since the last `clearCapturedParams()`, in order.
+     */
+    internal val capturedEvents = mutableListOf<JSONObject>()
+
+    /**
      * Sequential responses to return for repeated requests against the same path. When set,
      * each call to `request()` for that path consumes the head of the queue. Useful for
      * exercising failover flows where the primary and retry hit the same path.
@@ -124,6 +129,9 @@ internal class RadarApiHelperMock : RadarApiHelper() {
             }
             lastUrl = "$host/$path"
             capturedPaths.add(path)
+            if (path == "v1/events") {
+                requestParams?.let { capturedEvents.add(it) }
+            }
             lastCapturedPath = path
             lastCapturedMethod = method
             tracedHeaders(headers, traceSpan)?.let { capturedHeadersByPath[path.substringBefore('?')] = it }
@@ -190,6 +198,7 @@ internal class RadarApiHelperMock : RadarApiHelper() {
         lastCapturedPath = null
         lastCapturedMethod = null
         capturedPaths.clear()
+        capturedEvents.clear()
         capturedHeadersByPath.clear()
         capturedTracePayloads.clear()
         lastCapturedTraceHeaders = null
