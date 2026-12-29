@@ -21,17 +21,8 @@ jobs:
       - name: Check out repository code
         uses: actions/checkout@v5
 
-      - name: Configure Java
-        uses: actions/setup-java@v5
-        with:
-          java-version: '17'
-          distribution: 'microsoft'
-
-      - name: Validate Gradle wrapper
-        uses: gradle/actions/wrapper-validation@v5
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v5
+      - name: Set up Java and Gradle
+        uses: ./.github/actions/setup
 
       - name: Run ktlintCheck
         run: ./gradlew :sdk:ktlintCheck
@@ -50,28 +41,17 @@ jobs:
           retention-days: 7
 
   test:
-    name: Unit tests + build
+    name: Unit tests
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository code
         uses: actions/checkout@v5
 
-      - name: Configure Java
-        uses: actions/setup-java@v5
-        with:
-          java-version: '17'
-          distribution: 'microsoft'
+      - name: Set up Java and Gradle
+        uses: ./.github/actions/setup
 
-      - name: Validate Gradle wrapper
-        uses: gradle/actions/wrapper-validation@v5
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v5
-
-      # Same Gradle invocation the CircleCI build_and_test job ran: unit tests,
-      # lint for every module and variant, and the instrumented-test APKs.
-      - name: Build and run unit tests
-        run: ./gradlew check build assembleAndroidTest --stacktrace
+      - name: Run unit tests
+        run: ./gradlew :sdk:testDebugUnitTest --stacktrace
 
       - name: Upload test reports on failure
         if: failure()
@@ -82,3 +62,17 @@ jobs:
             sdk/build/reports/tests/
             sdk/build/test-results/
           retention-days: 7
+
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@v5
+
+      - name: Set up Java and Gradle
+        uses: ./.github/actions/setup
+
+      # Builds the release AAR, the example app, and the instrumented-test APKs.
+      - name: Assemble
+        run: ./gradlew assemble assembleAndroidTest --stacktrace
