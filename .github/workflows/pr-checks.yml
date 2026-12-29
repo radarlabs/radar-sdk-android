@@ -4,9 +4,13 @@ on:
   pull_request:
     branches:
       - master
+  push:
+    branches:
+      - master
 
 concurrency:
-  group: pr-checks-${{ github.head_ref }}
+  # head_ref is empty on push, so fall back to run_id to keep master runs from cancelling each other.
+  group: pr-checks-${{ github.head_ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -43,4 +47,38 @@ jobs:
           path: |
             sdk/build/reports/lint-results-debug.html
             sdk/build/reports/lint-results-debug.xml
+          retention-days: 7
+
+  test:
+    name: Unit tests + build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@v5
+
+      - name: Configure Java
+        uses: actions/setup-java@v5
+        with:
+          java-version: '17'
+          distribution: 'microsoft'
+
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v5
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      # Same Gradle invocation the CircleCI build_and_test job ran: unit tests,
+      # lint for every module and variant, and the instrumented-test APKs.
+      - name: Build and run unit tests
+        run: ./gradlew check build assembleAndroidTest --stacktrace
+
+      - name: Upload test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: |
+            sdk/build/reports/tests/
+            sdk/build/test-results/
           retention-days: 7
