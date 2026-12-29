@@ -29,16 +29,13 @@ Before opening, please run the same checks CI runs:
 - [ ] Breaking change (alters existing public API behavior)
 - [ ] Documentation / internal only (no SDK behavior change)
 
-## Manual test steps
+## Verification
 
 <!--
-How did you verify this? Give steps a reviewer can follow when possible — ideally
-via the example app in `example/`. Include device/OS/emulator and any setup.
+Show that the change works. Radar team: paste the Verification block from `/radar-qa`.
+Everyone else: give steps a reviewer can follow when possible, ideally via the example app in `example/`.
+Include device/OS/emulator and any setup. This repo is public, so leave out keys, customer names and real locations.
 -->
-
-1.
-2.
-3.
 
 ## Checklist
 
