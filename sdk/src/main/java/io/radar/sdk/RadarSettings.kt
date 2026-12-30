@@ -91,8 +91,6 @@ internal object RadarSettings {
         if (timestampSeconds - sessionIdSeconds > 300) {
             getSharedPreferences(context).edit { putLong(KEY_SESSION_ID, timestampSeconds) }
 
-            Radar.logOpenedAppConversion()
-
             Radar.logger.d("New session | sessionId = ${this.getSessionId(context)}")
 
             setSharing(context, false)

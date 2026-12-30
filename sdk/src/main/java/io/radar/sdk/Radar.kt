@@ -4385,26 +4385,6 @@ object Radar {
         }
     }
 
-    internal fun logOpenedAppConversion() {
-        if (!RadarSettings.getSdkConfiguration(context).useOpenedAppConversion) {
-            return
-        }
-        // if opened_app has been logged in the last 1000 milliseconds, don't log it again
-        val timestamp = System.currentTimeMillis()
-        val lastAppOpenTime = RadarSettings.getLastAppOpenTimeMillis(context)
-        if (timestamp - lastAppOpenTime > 1000) {
-            RadarSettings.updateLastAppOpenTimeMillis(context)
-            sendLogConversionRequest(
-                "opened_app",
-                callback = object : RadarLogConversionCallback {
-                    override fun onComplete(status: RadarStatus, event: RadarEvent?) {
-                        logger.i("Conversion name = ${event?.conversionName}: status = $status; event = $event")
-                    }
-                }
-            )
-        }
-    }
-
     /**
      * Sets the log level for debug logs.
      *
