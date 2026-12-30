@@ -1,0 +1,17 @@
+name: Set up Java and Gradle
+description: Shared setup for Gradle jobs. Run actions/checkout first, since this action lives in the repo.
+
+runs:
+  using: composite
+  steps:
+    - name: Configure Java
+      uses: actions/setup-java@v5
+      with:
+        java-version: '17'
+        distribution: 'microsoft'
+
+    - name: Validate Gradle wrapper
+      uses: gradle/actions/wrapper-validation@v5
+
+    - name: Setup Gradle
+      uses: gradle/actions/setup-gradle@v5
