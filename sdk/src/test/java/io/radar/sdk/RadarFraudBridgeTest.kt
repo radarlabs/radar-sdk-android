@@ -346,6 +346,167 @@ class RadarFraudBridgeTest {
         assertSame(failure, error.cause)
     }
 
+    class FraudWithWarmUp {
+        companion object {
+            val warmUps = mutableListOf<Map<String, Any?>>()
+
+            @JvmStatic
+            fun coreCompatibilityVersion(): Int = 1
+
+            @JvmStatic
+            fun sharedInstance(): FraudWithWarmUp = FraudWithWarmUp()
+        }
+
+        fun warmUpIntegrity(options: Map<String, Any?>) {
+            warmUps.add(options)
+        }
+    }
+
+    @Test
+    fun warmUpIntegrityForwardsToTheFraudSdk() {
+        FraudWithWarmUp.warmUps.clear()
+        val bridge = RadarSDKFraud { FraudWithWarmUp::class.java }
+
+        bridge.warmUpIntegrity(context, 123L)
+
+        assertEquals(1, FraudWithWarmUp.warmUps.size)
+        assertSame(context, FraudWithWarmUp.warmUps.single()["context"])
+        assertEquals(123L, FraudWithWarmUp.warmUps.single()["googlePlayProjectNumber"])
+    }
+
+    @Test
+    fun warmUpIntegritySkipsMissingProjectNumbers() {
+        FraudWithWarmUp.warmUps.clear()
+        val bridge = RadarSDKFraud { FraudWithWarmUp::class.java }
+
+        bridge.warmUpIntegrity(context, null)
+        bridge.warmUpIntegrity(context, 0L)
+
+        assertTrue(FraudWithWarmUp.warmUps.isEmpty())
+    }
+
+    @Test
+    fun warmUpIntegrityDoesNothingWithoutTheMethodOrTheSdk() {
+        RadarSDKFraud { FraudInstance::class.java }.warmUpIntegrity(context, 123L)
+        RadarSDKFraud { throw ClassNotFoundException("io.radar.sdk.fraud.RadarSDKFraud") }.warmUpIntegrity(context, 123L)
+        assertTrue(FraudInstance.options.isEmpty())
+    }
+
+    class FraudWithNullSharedInstance {
+        companion object {
+            var warmUps = 0
+
+            @JvmStatic
+            fun coreCompatibilityVersion(): Int = 1
+
+            @JvmStatic
+            fun sharedInstance(): FraudWithNullSharedInstance? = null
+        }
+
+        fun warmUpIntegrity(options: Map<String, Any?>) {
+            warmUps++
+        }
+    }
+
+    class FraudWithThrowingWarmUp {
+        companion object {
+            @JvmStatic
+            fun coreCompatibilityVersion(): Int = 1
+
+            @JvmStatic
+            fun sharedInstance(): FraudWithThrowingWarmUp = FraudWithThrowingWarmUp()
+        }
+
+        fun warmUpIntegrity(options: Map<String, Any?>): Unit = throw IllegalStateException("warm-up failed")
+    }
+
+    @Test
+    fun warmUpIntegritySkipsNegativeProjectNumbers() {
+        FraudWithWarmUp.warmUps.clear()
+
+        RadarSDKFraud { FraudWithWarmUp::class.java }.warmUpIntegrity(context, -1L)
+
+        assertTrue(FraudWithWarmUp.warmUps.isEmpty())
+    }
+
+    @Test
+    fun warmUpIntegrityIgnoresANullSharedInstance() {
+        FraudWithNullSharedInstance.warmUps = 0
+
+        RadarSDKFraud { FraudWithNullSharedInstance::class.java }.warmUpIntegrity(context, 123L)
+
+        assertEquals(0, FraudWithNullSharedInstance.warmUps)
+    }
+
+    @Test
+    fun warmUpIntegrityDoesNotThrowWhenTheFraudSdkThrows() {
+        RadarSDKFraud { FraudWithThrowingWarmUp::class.java }.warmUpIntegrity(context, 123L)
+    }
+
+    class FraudWithIncompatibleWarmUp {
+        companion object {
+            var sharedInstances = 0
+            var warmUps = 0
+
+            @JvmStatic
+            fun coreCompatibilityVersion(): Int = 2
+
+            @JvmStatic
+            fun sharedInstance(): FraudWithIncompatibleWarmUp {
+                sharedInstances++
+                return FraudWithIncompatibleWarmUp()
+            }
+        }
+
+        fun warmUpIntegrity(options: Map<String, Any?>) {
+            warmUps++
+        }
+    }
+
+    class FraudWithWarmUpButNoMarker {
+        companion object {
+            var sharedInstances = 0
+            var warmUps = 0
+
+            @JvmStatic
+            fun sharedInstance(): FraudWithWarmUpButNoMarker {
+                sharedInstances++
+                return FraudWithWarmUpButNoMarker()
+            }
+        }
+
+        fun warmUpIntegrity(options: Map<String, Any?>) {
+            warmUps++
+        }
+    }
+
+    @Test
+    fun warmUpIntegritySkipsAnIncompatibleFraudSdk() {
+        FraudWithIncompatibleWarmUp.sharedInstances = 0
+        FraudWithIncompatibleWarmUp.warmUps = 0
+
+        RadarSDKFraud { FraudWithIncompatibleWarmUp::class.java }.warmUpIntegrity(context, 123L)
+
+        assertEquals(0, FraudWithIncompatibleWarmUp.sharedInstances)
+        assertEquals(0, FraudWithIncompatibleWarmUp.warmUps)
+    }
+
+    @Test
+    fun warmUpIntegritySkipsAFraudSdkWithoutTheCompatibilityMarker() {
+        FraudWithWarmUpButNoMarker.sharedInstances = 0
+        FraudWithWarmUpButNoMarker.warmUps = 0
+
+        RadarSDKFraud { FraudWithWarmUpButNoMarker::class.java }.warmUpIntegrity(context, 123L)
+
+        assertEquals(0, FraudWithWarmUpButNoMarker.sharedInstances)
+        assertEquals(0, FraudWithWarmUpButNoMarker.warmUps)
+    }
+
+    @Test
+    fun warmUpIntegrityDoesNotThrowOnLinkageError() {
+        RadarSDKFraud { throw NoClassDefFoundError("io/radar/sdk/fraud/RadarSDKFraud") }.warmUpIntegrity(context, 123L)
+    }
+
     private fun bridge(hasCompatibilityMarker: Boolean = true): RadarSDKFraud = RadarSDKFraud {
         if (hasCompatibilityMarker) FraudInstance::class.java else FraudWithoutCompatibilityMarker::class.java
     }

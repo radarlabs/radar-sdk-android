@@ -39,6 +39,40 @@ internal open class RadarSDKFraud(
             val span = parentSpan?.child("radar.fraud.prepare")
             shared.prepareFraudPayload(context, logger, location, googlePlayProjectNumber, span?.endingWith(callback) ?: callback)
         }
+
+        fun warmUpIntegrity(context: Context, googlePlayProjectNumber: Long?) {
+            shared.warmUpIntegrity(context, googlePlayProjectNumber)
+        }
+    }
+
+    /**
+     * Asks the Fraud SDK to start its Play Integrity warm-up now, without waiting for it. Optional:
+     * does nothing if the Fraud SDK is missing or predates warmUpIntegrity, or if the Fraud SDK
+     * doesn't report a compatible coreCompatibilityVersion, in which case prepareFraudPayload
+     * still warms up on demand.
+     */
+    open fun warmUpIntegrity(context: Context, googlePlayProjectNumber: Long?) {
+        if (googlePlayProjectNumber == null || googlePlayProjectNumber <= 0) {
+            return
+        }
+        try {
+            val fraudClass = fraudClassProvider()
+            val method = fraudClass.getMethod("warmUpIntegrity", java.util.Map::class.java)
+            val instance = compatibleFraudInstance(fraudClass) {
+                throw IllegalStateException(INCOMPATIBLE_FRAUD_SDK_MESSAGE)
+            }
+            method.invoke(
+                instance,
+                mapOf<String, Any?>(
+                    "context" to context,
+                    "googlePlayProjectNumber" to googlePlayProjectNumber
+                )
+            )
+        } catch (e: Exception) {
+            // Optional: the token request warms up on its own.
+        } catch (e: LinkageError) {
+            // Optional: the token request warms up on its own.
+        }
     }
 
     open fun prepareFraudPayload(
@@ -55,24 +89,13 @@ internal open class RadarSDKFraud(
                 java.util.Map::class.java,
                 Function1::class.java
             )
-            val sharedInstanceMethod = fraudClass.getMethod("sharedInstance")
-            val compatibilityMethod = try {
-                fraudClass.getMethod("coreCompatibilityVersion")
-            } catch (e: NoSuchMethodException) {
-                null
-            }
-            if (compatibilityMethod == null) {
+            val instance = compatibleFraudInstance(fraudClass) {
                 // Older encryption-capable Fraud SDKs predate the compatibility marker.
                 logger.w(
                     "Installed Radar Fraud SDK does not report compatibility with this Radar SDK. " +
                         "Continuing with the available Fraud SDK methods."
                 )
-            } else {
-                check(compatibilityMethod.invoke(null) == REQUIRED_CORE_COMPATIBILITY_VERSION) {
-                    INCOMPATIBLE_FRAUD_SDK_MESSAGE
-                }
             }
-            val instance = checkNotNull(sharedInstanceMethod.invoke(null))
             instance to method
         } catch (e: ClassNotFoundException) {
             logger.e(REQUIRED_FRAUD_SDK_MESSAGE, Radar.RadarLogType.SDK_ERROR)
@@ -121,6 +144,29 @@ internal open class RadarSDKFraud(
             logger.e("Failed to prepare fraud payload", Radar.RadarLogType.SDK_EXCEPTION, cause)
             callback(Radar.RadarStatus.ERROR_BAD_REQUEST, null)
         }
+    }
+
+    /**
+     * Returns the Fraud SDK's shared instance once it's confirmed to be compatible with this core SDK.
+     * Throws if the SDK reports another compatibility version, or if it has no shared instance.
+     * [onMissingMarker] runs for older Fraud SDKs that predate coreCompatibilityVersion; it can
+     * log and continue, or throw to refuse them.
+     */
+    private fun compatibleFraudInstance(fraudClass: Class<*>, onMissingMarker: () -> Unit): Any {
+        val sharedInstanceMethod = fraudClass.getMethod("sharedInstance")
+        val compatibilityMethod = try {
+            fraudClass.getMethod("coreCompatibilityVersion")
+        } catch (e: NoSuchMethodException) {
+            null
+        }
+        if (compatibilityMethod == null) {
+            onMissingMarker()
+        } else {
+            check(compatibilityMethod.invoke(null) == REQUIRED_CORE_COMPATIBILITY_VERSION) {
+                INCOMPATIBLE_FRAUD_SDK_MESSAGE
+            }
+        }
+        return checkNotNull(sharedInstanceMethod.invoke(null))
     }
 }
 
